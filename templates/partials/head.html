@@ -1,0 +1,35 @@
+{#- Shared <head> contents. Set before including:
+      page_title       – text after "CahStopCap" in the tab (optional)
+      page_description – search/link-preview description (optional)
+      page_image       – absolute URL of the link-preview image (optional)
+      extra_css        – list of extra stylesheet paths (optional)
+      noindex          – true to keep the page out of search results -#}
+{%- set site_description = "CahStopCap — hat plug a Yard. Streetwear to luxury caps, snapbacks and fitteds from Kingston, Jamaica. Pickup or delivery." -%}
+{%- set full_title = "CahStopCap" ~ (" - " ~ page_title if page_title else "") -%}
+{%- set description = page_description or site_description -%}
+{%- set image = page_image or url_for('static', path='logo.png') -%}
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ full_title }}</title>
+  <meta name="description" content="{{ description }}" />
+  {%- if noindex %}
+  <meta name="robots" content="noindex" />
+  {%- endif %}
+  <link rel="canonical" href="{{ request.url.replace(query='') }}" />
+  <meta property="og:site_name" content="CahStopCap" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="{{ full_title }}" />
+  <meta property="og:description" content="{{ description }}" />
+  <meta property="og:url" content="{{ request.url.replace(query='') }}" />
+  <meta property="og:image" content="{{ image }}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="theme-color" content="#000000" />
+  <link rel="icon" type="image/png" href="/static/logo.png" />
+  <link rel="apple-touch-icon" href="/static/logo.png" />
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
+  <link rel="stylesheet" href="/static/showroom.css?v=3" />
+  {%- for css in extra_css or [] %}
+  <link rel="stylesheet" href="{{ css }}" />
+  {%- endfor %}
+  <script src="/static/js/escape.js?v=3"></script>
+  <script src="/static/js/shop.js?v=3"></script>
