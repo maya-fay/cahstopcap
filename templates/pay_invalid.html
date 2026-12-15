@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  {% set page_title = "Link not available" %}
+  {% set noindex = true %}
+  {% set extra_css = ['/static/cart.css?v=4', '/static/pay.css?v=1'] %}
+{% include "partials/head.html" %}
+</head>
+<body class="index">
+{% include "partials/site_header.html" %}
+  <section class="cart-page pay-page">
+    <h2 class="showroom-header">PROOF OF PAYMENT</h2>
+    <div class="cart-confirmation pay-card">
+      <h3>This link can't be used</h3>
+      <p>Proof of payment has already been uploaded with this link, or the link has been replaced or isn't valid.</p>
+      <p>If you need to send it again, contact us on Instagram <a href="https://www.instagram.com/cahstopcap" target="_blank" rel="noopener">@cahstopcap</a> or email <a href="mailto:cahstopcap@gmail.com">cahstopcap@gmail.com</a>.</p>
+      <a href="/showroom" class="button">Back to Shop</a>
+    </div>
+  </section>
+{% include "partials/site_footer.html" %}
+</body>
+</html>

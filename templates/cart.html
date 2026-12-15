@@ -3,7 +3,7 @@
 <head>
   {% set page_title = "Cart" %}
   {% set noindex = true %}
-  {% set extra_css = ['/static/cart.css?v=3'] %}
+  {% set extra_css = ['/static/cart.css?v=4'] %}
 {% include "partials/head.html" %}
 </head>
 <body class="index">
@@ -142,16 +142,17 @@
             <span>${totalStr}</span>
           </div>
           <label class="cart-name-label">
-            Name for order
-            <input type="text" id="customerName" placeholder="Your name" required />
+            <span>Name for order <span class="cart-required" aria-hidden="true">*</span></span>
+            <input type="text" id="customerName" placeholder="Your name" autocomplete="name" required />
           </label>
           <label class="cart-name-label">
-            Email
-            <input type="email" id="customerEmail" placeholder="you@example.com" required />
+            <span>Email <span class="cart-required" aria-hidden="true">*</span></span>
+            <input type="email" id="customerEmail" placeholder="you@example.com" autocomplete="email" required aria-describedby="emailHelp" />
+            <span class="cart-optional" id="emailHelp">Your order confirmation{{ " and bank details" if bank_transfer_enabled else "" }} will be sent here.</span>
           </label>
           <label class="cart-name-label">
-            Phone number
-            <input type="tel" id="customerPhone" placeholder="Your phone number" required />
+            <span>Phone number <span class="cart-required" aria-hidden="true">*</span></span>
+            <input type="tel" id="customerPhone" placeholder="Your phone number" autocomplete="tel" required />
           </label>
           <label class="cart-name-label">
             Instagram handle <span class="cart-optional">(optional)</span>
@@ -254,7 +255,7 @@
         return;
       }
 
-      if (!customerEmail || !customerEmail.includes('@')) {
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(customerEmail)) {
         errorEl.textContent = 'Please enter a valid email.';
         errorEl.style.display = 'block';
         return;
@@ -338,10 +339,15 @@
         `;
       }).join('');
 
+      const isBank = order.payment_method === 'bank_transfer';
+      const method = order.fulfillment_type === 'delivery' ? 'delivery' : 'pickup';
+
       container.innerHTML = `
         <div class="cart-confirmation">
-          <h3>Order placed!</h3>
-          <p>Thanks, ${escapeHtml(order.customer_name)} — your order has been placed.</p>
+          <h3>Order #${Number(order.id)} placed!</h3>
+          <p>Thanks, ${escapeHtml(order.customer_name)}. We've emailed your order details to
+             <strong>${escapeHtml(order.customer_email)}</strong>.</p>
+          <p>We'll contact you within the next 24 hours to confirm the ${method} details.</p>
 
           <div class="order-preview">${itemRows}</div>
           <div class="order-preview-total">
@@ -349,106 +355,19 @@
             <span>${totalStr}</span>
           </div>
 
-          <div id="bankTransferSection"></div>
+          ${isBank ? `
+          <div class="bank-transfer-card">
+            <h4>Pay by bank transfer</h4>
+            <p>Send ${totalStr} to:</p>
+            <pre class="bank-details-pre">${escapeHtml(order.bank_details || '')}</pre>
+            <p>Use <strong>order #${Number(order.id)}</strong> as the reference, then upload your proof of payment.
+               We'll send a confirmation once it's validated. The upload link is in your email too.</p>
+            <a href="${escapeHtml(order.upload_url || '')}" class="button">Upload proof of payment</a>
+          </div>` : `<p>You'll pay cash on ${method}.</p>`}
 
           <a href="/showroom" class="button">Continue Shopping</a>
         </div>
       `;
-
-      if (order.payment_method === 'bank_transfer') {
-        renderBankTransferForm(order);
-      }
-    }
-
-    function renderBankTransferForm(order) {
-      const section = document.getElementById('bankTransferSection');
-
-      section.innerHTML = `
-        <div class="bank-transfer-card">
-          <h4>Get Bank Transfer Details</h4>
-          <p>Choose where to send the bank details. We'll send them to the contact on your order.</p>
-          <div class="cart-fulfillment-options bank-channel-options">
-            <label>
-              <input type="radio" name="bankChannel" value="email" checked /> Email
-            </label>
-            <label>
-              <input type="radio" name="bankChannel" value="phone" /> Text
-            </label>
-          </div>
-          <label class="cart-name-label">
-            <span id="bankContactLabel">Email</span>
-            <input type="text" id="bankContactInput" value="${escapeHtml(order.customer_email)}" readonly />
-          </label>
-          <button id="sendBankDetailsBtn" class="button">Send Details</button>
-          <p id="bankDetailsError" class="cart-row-warning" style="display:none;"></p>
-        </div>
-      `;
-
-      const contactInput = document.getElementById('bankContactInput');
-      const contactLabel = document.getElementById('bankContactLabel');
-
-      document.querySelectorAll('input[name="bankChannel"]').forEach(radio => {
-        radio.addEventListener('change', () => {
-          if (radio.checked && radio.value === 'email') {
-            contactLabel.textContent = 'Email';
-            contactInput.value = order.customer_email || '';
-            contactInput.type = 'email';
-          } else if (radio.checked) {
-            contactLabel.textContent = 'Phone number';
-            contactInput.value = order.customer_phone || '';
-            contactInput.type = 'tel';
-          }
-        });
-      });
-
-      document.getElementById('sendBankDetailsBtn').addEventListener('click', () => {
-        const channel = document.querySelector('input[name="bankChannel"]:checked').value;
-        const contact = contactInput.value.trim();
-        const errorEl = document.getElementById('bankDetailsError');
-        errorEl.style.display = 'none';
-
-        if (!contact) {
-          errorEl.textContent = 'There is no ' + (channel === 'email' ? 'email' : 'phone number') + ' on this order.';
-          errorEl.style.display = 'block';
-          return;
-        }
-
-        sendBankDetails(order, channel, contact);
-      });
-    }
-
-    async function sendBankDetails(order, channel, contact) {
-      const section = document.getElementById('bankTransferSection');
-      section.innerHTML = `
-        <div class="bank-transfer-card">
-          <p class="loading-state">Sending bank details...</p>
-        </div>
-      `;
-
-      try {
-        const res = await fetch(`/api/orders/${order.id}/send-bank-details`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ channel })
-        });
-
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'Could not send bank details');
-
-        section.innerHTML = `
-          <div class="bank-transfer-card">
-            <p class="bank-details-sent">Bank details sent. Order processing will begin upon receipt of payment.</p>
-          </div>
-        `;
-      } catch (err) {
-        section.innerHTML = `
-          <div class="bank-transfer-card">
-            <p class="cart-row-warning">${escapeHtml(err.message)}</p>
-            <button id="retryBankDetailsBtn" class="button">Try Again</button>
-          </div>
-        `;
-        document.getElementById('retryBankDetailsBtn').addEventListener('click', () => renderBankTransferForm(order));
-      }
     }
 
     loadCart();

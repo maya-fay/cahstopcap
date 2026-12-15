@@ -1,0 +1,6 @@
+Hi {{ order.customer_name }},
+
+Here's your link to upload proof of payment for order #{{ order.id }} ({{ order.total_price | money }}).
+
+{% include "_bank.txt" %}
+{% include "_footer.txt" %}

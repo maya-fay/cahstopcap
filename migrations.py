@@ -84,12 +84,55 @@ def m005_orders_hold_expires_at(conn):
         conn.execute(text("ALTER TABLE orders ADD COLUMN hold_expires_at TIMESTAMP NULL"))
 
 
+def m006_order_tracks(conn):
+    """Split orders into a delivery track (status) and a payment track
+    (payment_status), and add the owner's confirmed pickup/delivery details."""
+    existing = _columns(conn, "orders")
+    new_columns = {
+        "payment_status": "VARCHAR(20) NOT NULL DEFAULT 'not_required'",
+        "proof_token_hash": "VARCHAR(64) NULL",
+        "proof_reject_reason": "TEXT NULL",
+        "payment_received_at": "TIMESTAMP NULL",
+        "scheduled_method": "VARCHAR(20) NULL",
+        "scheduled_location": "VARCHAR(500) NULL",
+        "scheduled_at": "TIMESTAMP NULL",
+        "confirmed_at": "TIMESTAMP NULL",
+        "completed_at": "TIMESTAMP NULL",
+        "cancelled_at": "TIMESTAMP NULL",
+    }
+    for name, ddl in new_columns.items():
+        if name not in existing:
+            conn.execute(text(f"ALTER TABLE orders ADD COLUMN {name} {ddl}"))
+
+    indexes = _indexes(conn, "orders")
+    if "ix_orders_payment_status" not in indexes:
+        conn.execute(text("CREATE INDEX ix_orders_payment_status ON orders (payment_status)"))
+    if "uq_orders_proof_token_hash" not in indexes and not any(
+        "proof_token_hash" in (u.get("column_names") or []) for u in inspect(conn).get_unique_constraints("orders")
+    ):
+        conn.execute(text("CREATE UNIQUE INDEX uq_orders_proof_token_hash ON orders (proof_token_hash)"))
+
+    # Old statuses: Processing -> Placed, Out for Delivery -> Confirmed.
+    conn.execute(text("UPDATE orders SET status = 'placed' WHERE status = 'processing'"))
+    conn.execute(text("UPDATE orders SET status = 'confirmed' WHERE status = 'out_for_delivery'"))
+
+    # Bank-transfer orders already completed were paid; open ones still owe
+    # proof (the owner can mark them paid or send an upload link).
+    conn.execute(text(
+        "UPDATE orders SET payment_status = CASE "
+        " WHEN payment_method <> 'bank_transfer' THEN 'not_required'"
+        " WHEN status = 'completed' THEN 'received'"
+        " ELSE 'awaiting_proof' END"
+    ))
+
+
 MIGRATIONS = [
     (1, "carousel_slides.show_caption", m001_carousel_show_caption),
     (2, "renamed image files", m002_renamed_images),
     (3, "hats.price as NUMERIC(10,2)", m003_hat_price_numeric),
     (4, "index on orders.status", m004_orders_status_index),
-    (5, "orders.hold_expires_at", m005_orders_hold_expires_at),
+    (5, "orders.hold_expires_at", m005_orders_hold_expires_at),  # no longer used
+    (6, "orders: payment and delivery tracks", m006_order_tracks),
 ]
 
 

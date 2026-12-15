@@ -1,0 +1,5 @@
+{% extends "_layout.html" %}
+{% block body %}
+<p>{{ order.customer_name }} uploaded proof of payment for order <strong>#{{ order.id }}</strong> ({{ order.total_price | money }}).</p>
+<p><a href="{{ admin_url }}">Review it in the dashboard</a> under Proof of Payment.</p>
+{% endblock %}

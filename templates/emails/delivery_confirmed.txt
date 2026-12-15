@@ -1,0 +1,18 @@
+Hi {{ order.customer_name }},
+
+{% if updated %}We've updated the{% else %}Here are the confirmed{% endif %} {{ order.scheduled_method }} details for order #{{ order.id }}:
+
+  {{ order.scheduled_method | capitalize }}: {{ order.scheduled_at | when }}
+  Where: {{ order.scheduled_location }}
+
+Your order:
+{% include "_order_lines.txt" %}
+
+{% if order.payment_method == "bank_transfer" %}
+{% if order.payment_status == "received" %}Your payment has been received.{% else %}Remember: we still need your proof of payment before we can hand over your order. Use the upload link in your order confirmation email.{% endif %}
+{% else %}
+Please have {{ order.total_price | money }} in cash ready.
+{% endif %}
+
+Need to change anything? Reach out {% if phone %}on {{ phone }} or {% endif %}on Instagram {{ instagram }}.
+{% include "_footer.txt" %}

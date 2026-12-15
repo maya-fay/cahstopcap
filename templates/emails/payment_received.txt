@@ -1,0 +1,12 @@
+Hi {{ order.customer_name }},
+
+Good news: your proof of payment for order #{{ order.id }} ({{ order.total_price | money }}) has been validated. Your order is paid.
+
+{% if order.status == "confirmed" %}
+Your {{ order.scheduled_method }} is still set for {{ order.scheduled_at | when }} at {{ order.scheduled_location }}.
+{% else %}
+We'll be in touch to confirm the {{ "delivery" if order.fulfillment_type == "delivery" else "pickup" }} details.
+{% endif %}
+
+Thanks for shopping with CahStopCap!
+{% include "_footer.txt" %}

@@ -1,0 +1,11 @@
+Hi {{ order.customer_name }},
+
+We couldn't validate the proof of payment you uploaded for order #{{ order.id }}.
+{% if order.proof_reject_reason %}
+
+{{ order.proof_reject_reason }}
+{% endif %}
+
+Please upload it again here:
+{{ upload_url }}
+{% include "_footer.txt" %}

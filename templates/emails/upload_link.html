@@ -1,0 +1,6 @@
+{% extends "_layout.html" %}
+{% block body %}
+<p>Hi {{ order.customer_name }},</p>
+<p>Here's your link to upload proof of payment for order <strong>#{{ order.id }}</strong> ({{ order.total_price | money }}).</p>
+{% include "_bank.html" %}
+{% endblock %}

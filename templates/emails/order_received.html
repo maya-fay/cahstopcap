@@ -1,0 +1,15 @@
+{% extends "_layout.html" %}
+{% block body %}
+<p>Hi {{ order.customer_name }},</p>
+<p>Thanks for your order! We've received order <strong>#{{ order.id }}</strong>:</p>
+{% include "_order_table.html" %}
+<p>You asked for <strong>{{ "delivery" if order.fulfillment_type == "delivery" else "pickup" }}</strong>{% if order.fulfillment_type == "delivery" and order.delivery_address %} to {{ order.delivery_address }}{% endif %}.
+We'll contact you within the next 24 hours to confirm the {{ "delivery" if order.fulfillment_type == "delivery" else "pickup" }} details.</p>
+{% if order.payment_method == "bank_transfer" %}
+{% include "_bank.html" %}
+<p>We'll send you a confirmation once your proof of payment has been validated.</p>
+{% else %}
+<p>You'll pay cash on {{ "delivery" if order.fulfillment_type == "delivery" else "pickup" }}.</p>
+{% endif %}
+<p>Thanks for shopping with CahStopCap!</p>
+{% endblock %}

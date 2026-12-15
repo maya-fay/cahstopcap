@@ -24,10 +24,13 @@ services:
         value: x-forwarded-for
       - key: TRUSTED_PROXY_HOPS
         value: "1"
-      # Hours an order may sit in "Placed" before it is cancelled and its
-      # stock released. 0 turns this off.
-      - key: ORDER_HOLD_HOURS
-        value: "72"
+      # Public address of the site, for links in emails (proof-of-payment
+      # uploads), e.g. https://cahstopcap.com
+      - key: SITE_URL
+        sync: false
+      # Shown in emails as the number to call or WhatsApp about changes.
+      - key: BUSINESS_PHONE
+        sync: false
       # Multi-line bank details for bank-transfer orders. Bank transfer is
       # refused until this is set.
       - key: BANK_TRANSFER_DETAILS

@@ -20,11 +20,13 @@ os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL", f"sqlite:///{_db_dir
 os.environ["ENVIRONMENT"] = "development"
 os.environ["OWNER_PASSWORD"] = "correct-horse-battery-staple"
 os.environ["SESSION_SECRET_KEY"] = "test-secret"
-for var in ("GMAIL_APP_PASSWORD", "TWILIO_ACCOUNT_SID", "BANK_TRANSFER_DETAILS",
-            "CLIENT_IP_SOURCE", "TRUSTED_PROXY_HOPS", "ORDER_HOLD_HOURS"):
+for var in ("GMAIL_APP_PASSWORD", "BANK_TRANSFER_DETAILS", "SITE_URL", "BUSINESS_PHONE",
+            "CLIENT_IP_SOURCE", "TRUSTED_PROXY_HOPS", "DELIVERY_OVERLAP_MINUTES", "LOW_STOCK_THRESHOLD"):
     os.environ.pop(var, None)
 
+import emails  # noqa: E402
 import main  # noqa: E402
+import web  # noqa: E402
 from database import Base, SessionLocal, engine  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from models import Hat  # noqa: E402
@@ -38,9 +40,8 @@ def clean_state():
     with engine.begin() as conn:
         for table in reversed(Base.metadata.sorted_tables):
             conn.execute(table.delete())
-    for limiter in (main.login_limiter, main.order_limiter, main.bank_details_limiter):
+    for limiter in (web.login_limiter, web.order_limiter, web.proof_limiter):
         limiter.hits.clear()
-    main._last_expiry_check = 0.0
     yield
 
 
@@ -89,3 +90,18 @@ def order_payload(*items, **overrides):
     }
     payload.update(overrides)
     return payload
+
+
+@pytest.fixture
+def outbox(monkeypatch):
+    """Emails "sent" during the test (nothing really goes out)."""
+    sent = []
+    monkeypatch.setattr(emails, "outbox", sent)
+    return sent
+
+
+@pytest.fixture
+def bank(monkeypatch):
+    """Turn bank transfer on."""
+    import orders
+    monkeypatch.setattr(orders, "BANK_TRANSFER_DETAILS", "Bank: NCB\nAccount: 123456")

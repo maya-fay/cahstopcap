@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  {% set page_title = "Proof of payment received" %}
+  {% set noindex = true %}
+  {% set extra_css = ['/static/cart.css?v=4', '/static/pay.css?v=1'] %}
+{% include "partials/head.html" %}
+</head>
+<body class="index">
+{% include "partials/site_header.html" %}
+  <section class="cart-page pay-page">
+    <h2 class="showroom-header">THANK YOU</h2>
+    <div class="cart-confirmation pay-card">
+      <h3>Proof of payment received</h3>
+      <p>Thanks, {{ order.customer_name }}. We've got your proof of payment for order #{{ order.id }} ({{ order.total_price | money }}).</p>
+      <p>We'll check it and email {{ order.customer_email }} once your payment is validated.</p>
+      <a href="/showroom" class="button">Continue Shopping</a>
+    </div>
+  </section>
+{% include "partials/site_footer.html" %}
+</body>
+</html>

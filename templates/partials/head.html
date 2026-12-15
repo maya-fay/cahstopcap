@@ -13,8 +13,10 @@
   <title>{{ full_title }}</title>
   <meta name="description" content="{{ description }}" />
   {%- if noindex %}
+  {#- Private pages (cart, proof upload): no search indexing, and no page
+      URL in the markup, since an upload link is a secret. #}
   <meta name="robots" content="noindex" />
-  {%- endif %}
+  {%- else %}
   <link rel="canonical" href="{{ request.url.replace(query='') }}" />
   <meta property="og:site_name" content="CahStopCap" />
   <meta property="og:type" content="website" />
@@ -23,6 +25,7 @@
   <meta property="og:url" content="{{ request.url.replace(query='') }}" />
   <meta property="og:image" content="{{ image }}" />
   <meta name="twitter:card" content="summary_large_image" />
+  {%- endif %}
   <meta name="theme-color" content="#000000" />
   <link rel="icon" type="image/png" href="/static/logo.png" />
   <link rel="apple-touch-icon" href="/static/logo.png" />
