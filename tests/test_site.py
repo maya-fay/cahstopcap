@@ -144,6 +144,16 @@ def test_security_headers(client):
     assert res.headers["x-content-type-options"] == "nosniff"
 
 
+# ── Deploy ──────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("url", ["postgresql://u:p@localhost/db", "postgresql+psycopg://u:p@localhost/db"])
+def test_postgres_driver_is_installed(url):
+    """Render's DATABASE_URL is Postgres. Creating an engine loads the driver
+    (without connecting), so this fails if requirements.txt lacks it."""
+    from sqlalchemy import create_engine
+    create_engine(url)
+
+
 # ── Migrations ──────────────────────────────────────────────────────
 
 def test_migrations_recorded_and_rerunnable():
