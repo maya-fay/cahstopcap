@@ -1,7 +1,7 @@
 {% extends "_layout.html" %}
 {% block body %}
 <p>Hi {{ order.customer_name }},</p>
-<p>We couldn't validate the proof of payment you uploaded for order <strong>#{{ order.id }}</strong>.</p>
+<p>We couldn't validate the proof of payment you uploaded for order <strong>{{ order.code }}</strong>.</p>
 {% if order.proof_reject_reason %}<p style="background:#fff4f4;border-left:3px solid #8b0000;padding:8px 12px;">{{ order.proof_reject_reason }}</p>{% endif %}
 <p>Please upload it again:</p>
 <p style="text-align:center;margin:16px 0;">

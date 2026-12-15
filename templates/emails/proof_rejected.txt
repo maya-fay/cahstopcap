@@ -1,6 +1,6 @@
 Hi {{ order.customer_name }},
 
-We couldn't validate the proof of payment you uploaded for order #{{ order.id }}.
+We couldn't validate the proof of payment you uploaded for order {{ order.code }}.
 {% if order.proof_reject_reason %}
 
 {{ order.proof_reject_reason }}

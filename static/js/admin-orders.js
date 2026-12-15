@@ -67,6 +67,10 @@ async function refreshOrders() {
 
 // Jump to an order's card on the Orders tab and flash it.
 function focusOrder(id) {
+  if (orderSearch.value) {
+    orderSearch.value = '';
+    renderOrdersBoard();
+  }
   showTab('orders');
   const card = document.getElementById('order-' + id);
   if (!card) return;
@@ -125,11 +129,11 @@ function orderCardHtml(o) {
 
   return `
     <div class="order-card-header">
-      <strong>#${Number(o.id)}</strong>
+      <strong>${escapeHtml(o.code)}</strong>
       <span>${money(o.total_price)}</span>
     </div>
     <p class="order-customer">${escapeHtml(o.customer_name)}</p>
-    <p class="order-date">Placed ${escapeHtml(new Date(o.created_at).toLocaleString())}</p>
+    ${o.created_at ? `<p class="order-date">Placed ${escapeHtml(new Date(o.created_at).toLocaleString())}</p>` : ''}
     <div class="order-tags">${tagsHtml(o)}</div>
     ${schedule}
     <p class="order-contact"><a href="mailto:${escapeHtml(o.customer_email)}">${escapeHtml(o.customer_email)}</a></p>
@@ -142,16 +146,30 @@ function orderCardHtml(o) {
   `;
 }
 
+// Search by order code (with or without "CSC-"), name, email or phone.
+const orderSearch = document.getElementById('orderSearch');
+orderSearch.addEventListener('input', renderOrdersBoard);
+
+function matchesSearch(o, query) {
+  if (!query) return true;
+  const compact = query.replace(/[^a-z0-9]/g, '');
+  const code = o.code.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return (compact && (code.includes(compact) || code.replace(/^csc/, '').startsWith(compact))) ||
+    [o.customer_name, o.customer_email, o.customer_phone, o.instagram_handle]
+      .some(v => (v || '').toLowerCase().includes(query));
+}
+
 function renderOrdersBoard() {
+  const query = orderSearch.value.trim().toLowerCase();
   const byStatus = { placed: [], confirmed: [], completed: [], cancelled: [] };
-  ordersCache.forEach(o => (byStatus[o.status] || []).push(o));
+  ordersCache.filter(o => matchesSearch(o, query)).forEach(o => (byStatus[o.status] || []).push(o));
   // Confirmed: soonest first. Others: newest first (as sent by the server).
   byStatus.confirmed.sort((a, b) => (a.scheduled_at || '').localeCompare(b.scheduled_at || ''));
 
   Object.entries(byStatus).forEach(([status, orders]) => {
     const list = document.querySelector(`[data-status-list="${status}"]`);
     document.querySelector(`[data-count="${status}"]`).textContent = orders.length ? `(${orders.length})` : '';
-    list.innerHTML = orders.length ? '' : '<p class="column-empty">No orders</p>';
+    list.innerHTML = orders.length ? '' : `<p class="column-empty">${query ? 'No matches' : 'No orders'}</p>`;
     orders.forEach(o => {
       const card = document.createElement('div');
       card.className = 'order-card';
@@ -169,10 +187,10 @@ async function handleOrderAction(order, action, button) {
   if (action === 'schedule') {
     openScheduleModal(order);
   } else if (action === 'cancel') {
-    if (!confirm(`Cancel order #${order.id}? Its hats go back on sale and ${order.customer_name} is emailed. This can't be undone.`)) return;
+    if (!confirm(`Cancel order ${order.code}? Its hats go back on sale and ${order.customer_name} is emailed. This can't be undone.`)) return;
     if (await orderAction(`/api/admin/orders/${order.id}/cancel`, null, button)) loadHats();
   } else if (action === 'complete') {
-    if (!confirm(`Mark order #${order.id} as completed (hats handed over)?`)) return;
+    if (!confirm(`Mark order ${order.code} as completed (hats handed over)?`)) return;
     orderAction(`/api/admin/orders/${order.id}/complete`, null, button);
   }
 }
@@ -196,7 +214,7 @@ function openScheduleModal(order) {
   scheduleForm.scheduled_at.value = order.scheduled_at || '';
   locationEdited = Boolean(order.scheduled_location);
   document.getElementById('scheduleSub').textContent =
-    `Order #${order.id} · ${order.customer_name} asked for ${order.fulfillment_type}` +
+    `Order ${order.code} · ${order.customer_name} asked for ${order.fulfillment_type}` +
     (order.fulfillment_type === 'delivery' && order.delivery_address ? ` to ${order.delivery_address}` : '') + '.';
   document.getElementById('scheduleSubmit').textContent =
     order.status === 'confirmed' ? 'Save & email customer' : 'Confirm & email customer';
@@ -228,7 +246,7 @@ function checkScheduleOverlap() {
     Math.abs(new Date(o.scheduled_at).getTime() - at) < overlapMinutes * 60000);
   if (clashes.length) {
     warning.textContent = '⚠ Within ' + overlapMinutes + ' minutes of ' + clashes.map(o =>
-      `#${o.id} ${o.customer_name} (${methodLabel(o.scheduled_method).toLowerCase()} ${fmtWhen(o.scheduled_at, false)})`).join(', ');
+      `${o.code} ${o.customer_name} (${methodLabel(o.scheduled_method).toLowerCase()} ${fmtWhen(o.scheduled_at, false)})`).join(', ');
     warning.hidden = false;
   }
 }
@@ -297,11 +315,11 @@ function renderProofs() {
     card.innerHTML = `
       ${isPdf
         ? `<a class="proof-thumb proof-thumb--pdf" href="${escapeHtml(o.proof.url)}" download>PDF<br><small>Download</small></a>`
-        : `<button type="button" class="proof-thumb" aria-label="View proof for order ${Number(o.id)}">
-             <img src="${escapeHtml(o.proof.url)}" alt="Proof of payment for order ${Number(o.id)}" />
+        : `<button type="button" class="proof-thumb" aria-label="View proof for order ${escapeHtml(o.code)}">
+             <img src="${escapeHtml(o.proof.url)}" alt="Proof of payment for order ${escapeHtml(o.code)}" />
            </button>`}
       <div class="proof-info">
-        <div class="order-card-header"><strong>#${Number(o.id)}</strong><span>${money(o.total_price)}</span></div>
+        <div class="order-card-header"><strong>${escapeHtml(o.code)}</strong><span>${money(o.total_price)}</span></div>
         <p class="order-customer">${escapeHtml(o.customer_name)}</p>
         <p class="order-date">Uploaded ${escapeHtml(new Date(o.proof.uploaded_at).toLocaleString())}</p>
         <div class="order-actions">
@@ -311,7 +329,7 @@ function renderProofs() {
       </div>`;
     if (!isPdf) card.querySelector('.proof-thumb').addEventListener('click', () => openProof(o.proof));
     card.querySelector('[data-action="validate"]').addEventListener('click', (e) => {
-      if (!confirm(`Confirm you've received ${money(o.total_price)} for order #${o.id}? ${o.customer_name} will be emailed.`)) return;
+      if (!confirm(`Confirm you've received ${money(o.total_price)} for order ${o.code}? ${o.customer_name} will be emailed.`)) return;
       orderAction(`/api/admin/orders/${o.id}/payment/validate`, null, e.target);
     });
     card.querySelector('[data-action="reject"]').addEventListener('click', (e) => {
@@ -325,11 +343,11 @@ function renderProofs() {
   const list = document.getElementById('proofWaiting');
   list.innerHTML = waiting.length ? '' : '<p class="column-empty">No orders waiting for proof.</p>';
   waiting.forEach(o => {
-    const days = Math.floor((Date.now() - new Date(o.created_at).getTime()) / 86400000);
+    const days = o.created_at ? Math.floor((Date.now() - new Date(o.created_at).getTime()) / 86400000) : 0;
     const row = document.createElement('div');
     row.className = 'waiting-row';
     row.innerHTML = `
-      <button type="button" class="link-btn" data-action="open">#${Number(o.id)}</button>
+      <button type="button" class="link-btn" data-action="open">${escapeHtml(o.code)}</button>
       <span>${escapeHtml(o.customer_name)}</span>
       <span>${money(o.total_price)}</span>
       <span class="${days >= 7 ? 'text-alert' : ''}">${days === 0 ? 'Today' : plural(days, 'day')}</span>
@@ -346,7 +364,7 @@ function renderProofs() {
       });
     });
     row.querySelector('[data-action="paid"]').addEventListener('click', (e) => {
-      if (!confirm(`Mark order #${o.id} as paid without an uploaded proof? ${o.customer_name} will be emailed that payment was received.`)) return;
+      if (!confirm(`Mark order ${o.code} as paid without an uploaded proof? ${o.customer_name} will be emailed that payment was received.`)) return;
       orderAction(`/api/admin/orders/${o.id}/payment/validate`, null, e.target);
     });
     list.appendChild(row);
@@ -420,7 +438,7 @@ function renderCalendar() {
       chip.type = 'button';
       chip.className = `cal-chip cal-chip--${e.method}` +
         (e.overlap ? ' cal-chip--overlap' : '') + (e.status === 'completed' ? ' cal-chip--done' : '');
-      chip.title = `#${e.id} ${e.customer_name} · ${methodLabel(e.method)} · ${e.location || ''}` +
+      chip.title = `${e.code} ${e.customer_name} · ${methodLabel(e.method)} · ${e.location || ''}` +
         (e.overlap ? ' · overlaps another booking' : '');
       chip.innerHTML = `${e.overlap ? '&#9888; ' : ''}${escapeHtml(fmtWhen(e.scheduled_at, false))} ${escapeHtml(e.customer_name)}`;
       chip.addEventListener('click', () => focusOrder(e.id));
@@ -431,7 +449,7 @@ function renderCalendar() {
 }
 
 function orderRow(e, extra = '') {
-  return `<li><button type="button" class="link-btn" data-order="${Number(e.id)}">#${Number(e.id)}</button>
+  return `<li><button type="button" class="link-btn" data-order="${Number(e.id)}">${escapeHtml(e.code)}</button>
     <span>${escapeHtml(e.customer_name)}</span>${extra}</li>`;
 }
 

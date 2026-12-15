@@ -1,7 +1,7 @@
 {% extends "_layout.html" %}
 {% block body %}
 <p>Hi {{ order.customer_name }},</p>
-<p>Thanks for your order! We've received order <strong>#{{ order.id }}</strong>:</p>
+<p>Thanks for your order! We've received order <strong>{{ order.code }}</strong>:</p>
 {% include "_order_table.html" %}
 <p>You asked for <strong>{{ "delivery" if order.fulfillment_type == "delivery" else "pickup" }}</strong>{% if order.fulfillment_type == "delivery" and order.delivery_address %} to {{ order.delivery_address }}{% endif %}.
 We'll contact you within the next 24 hours to confirm the {{ "delivery" if order.fulfillment_type == "delivery" else "pickup" }} details.</p>

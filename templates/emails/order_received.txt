@@ -1,6 +1,6 @@
 Hi {{ order.customer_name }},
 
-Thanks for your order! We've received order #{{ order.id }}:
+Thanks for your order! We've received order {{ order.code }}:
 
 {% include "_order_lines.txt" %}
 

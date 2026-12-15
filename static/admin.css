@@ -750,3 +750,13 @@ header.admin-header {
   .admin-tab-btn { white-space: nowrap; flex: 0 0 auto; }
   .admin-logout-link { white-space: nowrap; flex: 0 0 auto; }
 }
+
+.orders-toolbar { margin-bottom: 1rem; }
+.orders-search {
+  width: min(420px, 100%);
+  padding: 0.55rem 0.8rem;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.9rem;
+}

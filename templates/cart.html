@@ -344,7 +344,7 @@
 
       container.innerHTML = `
         <div class="cart-confirmation">
-          <h3>Order #${Number(order.id)} placed!</h3>
+          <h3>Order ${escapeHtml(order.code)} placed!</h3>
           <p>Thanks, ${escapeHtml(order.customer_name)}. We've emailed your order details to
              <strong>${escapeHtml(order.customer_email)}</strong>.</p>
           <p>We'll contact you within the next 24 hours to confirm the ${method} details.</p>
@@ -360,7 +360,7 @@
             <h4>Pay by bank transfer</h4>
             <p>Send ${totalStr} to:</p>
             <pre class="bank-details-pre">${escapeHtml(order.bank_details || '')}</pre>
-            <p>Use <strong>order #${Number(order.id)}</strong> as the reference, then upload your proof of payment.
+            <p>Use <strong>${escapeHtml(order.code)}</strong> as the reference, then upload your proof of payment.
                We'll send a confirmation once it's validated. The upload link is in your email too.</p>
             <a href="${escapeHtml(order.upload_url || '')}" class="button">Upload proof of payment</a>
           </div>` : `<p>You'll pay cash on ${method}.</p>`}

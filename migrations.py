@@ -126,6 +126,30 @@ def m006_order_tracks(conn):
     ))
 
 
+def m007_order_codes(conn):
+    """Give every order a random public code (CSC-7K4QM) to show instead of
+    its sequential number."""
+    from models import random_order_code
+
+    if "code" not in _columns(conn, "orders"):
+        conn.execute(text("ALTER TABLE orders ADD COLUMN code VARCHAR(16) NULL"))
+    used = {row[0] for row in conn.execute(text("SELECT code FROM orders WHERE code IS NOT NULL"))}
+    for (order_id,) in conn.execute(text("SELECT id FROM orders WHERE code IS NULL ORDER BY id")).fetchall():
+        code = random_order_code()
+        while code in used:
+            code = random_order_code()
+        used.add(code)
+        conn.execute(text("UPDATE orders SET code = :code WHERE id = :id"), {"code": code, "id": order_id})
+
+    has_unique = any(
+        "code" in (u.get("column_names") or []) for u in inspect(conn).get_unique_constraints("orders")
+    ) or any(
+        i.get("unique") and i.get("column_names") == ["code"] for i in inspect(conn).get_indexes("orders")
+    )
+    if not has_unique:
+        conn.execute(text("CREATE UNIQUE INDEX ix_orders_code ON orders (code)"))
+
+
 MIGRATIONS = [
     (1, "carousel_slides.show_caption", m001_carousel_show_caption),
     (2, "renamed image files", m002_renamed_images),
@@ -133,6 +157,7 @@ MIGRATIONS = [
     (4, "index on orders.status", m004_orders_status_index),
     (5, "orders.hold_expires_at", m005_orders_hold_expires_at),  # no longer used
     (6, "orders: payment and delivery tracks", m006_order_tracks),
+    (7, "orders.code (public order numbers)", m007_order_codes),
 ]
 
 

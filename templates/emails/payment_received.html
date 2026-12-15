@@ -1,7 +1,7 @@
 {% extends "_layout.html" %}
 {% block body %}
 <p>Hi {{ order.customer_name }},</p>
-<p>Good news: your proof of payment for order <strong>#{{ order.id }}</strong> ({{ order.total_price | money }}) has been validated. Your order is paid.</p>
+<p>Good news: your proof of payment for order <strong>{{ order.code }}</strong> ({{ order.total_price | money }}) has been validated. Your order is paid.</p>
 {% if order.status == "confirmed" %}
 <p>Your {{ order.scheduled_method }} is still set for <strong>{{ order.scheduled_at | when }}</strong> at {{ order.scheduled_location }}.</p>
 {% else %}

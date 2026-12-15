@@ -1,5 +1,6 @@
 from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, ForeignKey, Numeric, LargeBinary
 from sqlalchemy.orm import relationship
+import secrets
 from datetime import datetime
 
 from database import Base
@@ -53,6 +54,22 @@ class Category(Base):
     name = Column(String(50), unique=True)  # "snapback", "fedoras", etc.
     description = Column(Text)
 
+# Public order codes, e.g. CSC-7K4QM. Random so they don't reveal how many
+# orders there are, and without look-alike characters (0/O, 1/I/L) so they
+# can be read out over the phone. 31^5 ≈ 28.6 million possible codes.
+ORDER_CODE_PREFIX = "CSC"
+ORDER_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+ORDER_CODE_LENGTH = 5
+
+
+def random_order_code() -> str:
+    """A random code with at least one letter and one digit."""
+    while True:
+        body = "".join(secrets.choice(ORDER_CODE_ALPHABET) for _ in range(ORDER_CODE_LENGTH))
+        if any(c.isdigit() for c in body) and any(c.isalpha() for c in body):
+            return f"{ORDER_CODE_PREFIX}-{body}"
+
+
 class Order(Base):
     """An order moves along two independent tracks:
 
@@ -65,7 +82,8 @@ class Order(Base):
     """
     __tablename__ = "orders"
 
-    id = Column(Integer, primary_key=True)
+    id = Column(Integer, primary_key=True)  # internal only; never shown to customers
+    code = Column(String(16), unique=True, index=True)  # public order number, e.g. CSC-7K4QM
     customer_name = Column(String(100), nullable=False)
     customer_email = Column(String(255))
     customer_phone = Column(String(30))

@@ -1,7 +1,7 @@
 {% extends "_layout.html" %}
 {% block body %}
 <p>Hi {{ order.customer_name }},</p>
-<p>Your order <strong>#{{ order.id }}</strong> has been cancelled.</p>
+<p>Your order <strong>{{ order.code }}</strong> has been cancelled.</p>
 {% include "_order_table.html" %}
 <p>If you think this is a mistake, or you'd still like these hats, please get in touch.</p>
 {% endblock %}

@@ -1,6 +1,6 @@
 Hi {{ order.customer_name }},
 
-{% if updated %}We've updated the{% else %}Here are the confirmed{% endif %} {{ order.scheduled_method }} details for order #{{ order.id }}:
+{% if updated %}We've updated the{% else %}Here are the confirmed{% endif %} {{ order.scheduled_method }} details for order {{ order.code }}:
 
   {{ order.scheduled_method | capitalize }}: {{ order.scheduled_at | when }}
   Where: {{ order.scheduled_location }}

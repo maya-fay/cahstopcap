@@ -12,7 +12,7 @@
     <h2 class="showroom-header">THANK YOU</h2>
     <div class="cart-confirmation pay-card">
       <h3>Proof of payment received</h3>
-      <p>Thanks, {{ order.customer_name }}. We've got your proof of payment for order #{{ order.id }} ({{ order.total_price | money }}).</p>
+      <p>Thanks, {{ order.customer_name }}. We've got your proof of payment for order {{ order.code }} ({{ order.total_price | money }}).</p>
       <p>We'll check it and email {{ order.customer_email }} once your payment is validated.</p>
       <a href="/showroom" class="button">Continue Shopping</a>
     </div>

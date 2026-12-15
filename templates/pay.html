@@ -13,7 +13,7 @@
     <h2 class="showroom-header">PROOF OF PAYMENT</h2>
 
     <div class="cart-confirmation pay-card">
-      <h3>Order #{{ order.id }}</h3>
+      <h3>Order {{ order.code }}</h3>
       {% if order.proof_reject_reason %}
       <p class="pay-rejected"><strong>We couldn't validate your last upload:</strong> {{ order.proof_reject_reason }}</p>
       {% endif %}
@@ -46,7 +46,7 @@
       <div class="bank-transfer-card">
         <h4>Bank transfer details</h4>
         <pre class="pay-bank-details">{{ bank_details }}</pre>
-        <p>Use <strong>order #{{ order.id }}</strong> as the reference.</p>
+        <p>Use <strong>{{ order.code }}</strong> as the reference.</p>
       </div>
       {% endif %}
 

@@ -19,9 +19,15 @@ def stock(db, hat_id):
 
 
 def place(client, hat, qty=1, **overrides):
+    """Place an order. Adds the internal "id" (looked up by code) for the
+    owner's endpoints; customers only ever get the code."""
+    from database import SessionLocal
     res = client.post("/api/orders", json=order_payload((hat.id, qty), **overrides))
     assert res.status_code == 200, res.text
-    return res.json()
+    data = res.json()
+    with SessionLocal() as session:
+        data["id"] = session.query(Order.id).filter(Order.code == data["code"]).scalar()
+    return data
 
 
 def png_bytes(size=(40, 30)):
@@ -104,6 +110,60 @@ def test_old_text_message_option_is_gone(client):
     assert "bankChannel" not in client.get("/cart").text
 
 
+# ── Order codes ─────────────────────────────────────────────────────
+
+CODE_PATTERN = re.compile(r"^CSC-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{5}$")
+
+
+def test_random_order_codes():
+    from models import random_order_code
+    codes = [random_order_code() for _ in range(3000)]
+    # Random codes can repeat (new orders check the database and retry),
+    # but rarely: about 0.16 repeats expected in 3000 from 28.6 million.
+    assert len(set(codes)) >= 2995
+    for code in codes:
+        body = code[4:]
+        assert CODE_PATTERN.match(code), code
+        assert any(c.isdigit() for c in body) and any(c.isalpha() for c in body), code
+
+
+def test_customers_only_see_the_code(client, make_hat, outbox, bank):
+    hat = make_hat()
+    first = client.post("/api/orders", json=order_payload((hat.id, 1))).json()
+    second = place(client, hat, payment_method="bank_transfer")
+
+    assert "id" not in first
+    assert CODE_PATTERN.match(first["code"]) and first["code"] != second["code"]
+    # The internal number never appears in what the customer sees.
+    email = outbox[-1]
+    assert second["code"] in email["subject"] and second["code"] in email["text"]
+    assert f"#{second['id']}" not in email["text"] + email["subject"]
+    assert f">#{second['id']}<" not in email["html"]
+    page = client.get("/" + second["upload_url"].split("/", 3)[3]).text
+    assert f"Order {second['code']}" in page and f">#{second['id']}<" not in page
+
+
+def test_admin_lists_codes(client, owner, make_hat):
+    hat = make_hat()
+    data = place(client, hat)
+    [listed] = owner.get("/api/admin/orders").json()
+    assert listed["code"] == data["code"] and listed["id"] == data["id"]
+
+
+def test_order_code_migration_backfills_unique_codes(db, make_hat):
+    from migrations import m007_order_codes
+    with engine.begin() as conn:
+        for _ in range(3):
+            conn.execute(text(
+                "INSERT INTO orders (customer_name, total_price, status, fulfillment_type, payment_method, payment_status) "
+                "VALUES ('Old', 10, 'placed', 'pickup', 'cash_on_delivery', 'not_required')"))
+        m007_order_codes(conn)
+        m007_order_codes(conn)  # running again changes nothing
+    codes = [o.code for o in db.query(Order)]
+    assert len(codes) == 3 and len(set(codes)) == 3
+    assert all(CODE_PATTERN.match(c) for c in codes)
+
+
 # ── Email #1 ────────────────────────────────────────────────────────
 
 def test_cash_order_sends_order_received_email(client, make_hat, outbox):
@@ -156,7 +216,7 @@ def test_upload_page_shows_order_and_works_once(client, owner, make_hat, outbox,
 
     page = client.get(path)
     assert page.status_code == 200
-    for part in ("Order #", "Test Customer", "customer@example.com", "876-555-0100", "Lakers Cap", "$60", "Account: 123456"):
+    for part in (f"Order {data['code']}", "Test Customer", "customer@example.com", "876-555-0100", "Lakers Cap", "$60", "Account: 123456"):
         assert part in page.text
     assert page.headers["cache-control"] == "no-store"
     assert page.headers["referrer-policy"] == "no-referrer"
@@ -327,7 +387,7 @@ def test_entering_details_confirms_and_emails(client, owner, make_hat, outbox, m
 
     # Editing re-sends the email as an update.
     schedule(owner, data["id"], "pickup", "UWI", "2027-01-10T10:00")
-    assert outbox[-1]["subject"].endswith("has changed (order #%d)" % data["id"])
+    assert outbox[-1]["subject"].endswith(f"has changed (order {data['code']})")
     assert "We've updated" in outbox[-1]["text"]
 
 
@@ -454,6 +514,19 @@ def test_dashboard(client, owner, db, make_hat, bank, monkeypatch):
     d = owner.get("/api/admin/dashboard").json()
     assert d["revenue"] == {"week": 25.0, "month": 25.0}
     assert d["counts"]["upcoming_overlaps"] == 0
+
+
+def test_dashboard_copes_with_orders_missing_a_date(owner, db, make_hat, bank):
+    # Orders added outside the app (e.g. by hand in the database) may have
+    # no created_at; the dashboard must still load.
+    with engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO orders (code, customer_name, total_price, status, fulfillment_type, payment_method, payment_status) "
+            "VALUES ('CSC-AAAA2', 'Hand-entered', 10, 'placed', 'pickup', 'bank_transfer', 'awaiting_proof')"))
+    d = owner.get("/api/admin/dashboard")
+    assert d.status_code == 200
+    assert d.json()["outstanding_payments"][0]["overdue"] is False
+    assert owner.get("/api/admin/orders").status_code == 200
 
 
 def test_low_stock_threshold(owner, make_hat):

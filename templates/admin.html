@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" href="/static/logo.png" />
   <link rel="apple-touch-icon" href="/static/logo.png" />
   <link rel="stylesheet" href="/static/styles.css?v=2" />
-  <link rel="stylesheet" href="/static/admin.css?v=3" />
+  <link rel="stylesheet" href="/static/admin.css?v=4" />
 </head>
 <body class="index admin-body">
 
@@ -57,6 +57,9 @@
 
     <!-- ORDERS TAB -->
     <section id="ordersTab" class="admin-tab-panel">
+      <div class="orders-toolbar">
+        <input type="search" id="orderSearch" class="orders-search" placeholder="Search order number, name, email or phone" aria-label="Search orders" autocomplete="off" />
+      </div>
       <div class="orders-board" id="ordersBoard">
         <div class="orders-column" data-status="placed">
           <h3>Placed <span class="column-count" data-count="placed"></span></h3>
@@ -669,7 +672,7 @@
     loadHats();
     loadCarousel();
   </script>
-  <script src="/static/js/admin-orders.js?v=2"></script>
+  <script src="/static/js/admin-orders.js?v=4"></script>
   <script>showTab(location.hash.slice(1) || 'dashboard');</script>
 </body>
 </html>

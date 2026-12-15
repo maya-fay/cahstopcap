@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 
 import emails
 from database import get_db
-from models import Hat, Order, OrderItem, PaymentProof
+from models import Hat, Order, OrderItem, PaymentProof, random_order_code
 from web import client_ip, order_limiter, proof_limiter, require_owner, templates
 
 router = APIRouter()
@@ -113,6 +113,15 @@ def restock_order(db: Session, order: Order):
             .where(Hat.id == item.hat_id)
             .values(stock_quantity=Hat.stock_quantity + item.quantity)
         )
+
+
+def new_order_code(db: Session) -> str:
+    """A random public order code that isn't taken yet. (The unique index on
+    orders.code is the final guard.)"""
+    while True:
+        code = random_order_code()
+        if not db.execute(select(Order.id).where(Order.code == code)).first():
+            return code
 
 
 def send_email(background_tasks: BackgroundTasks, order: Order, subject: str, template: str, **context):
@@ -218,6 +227,7 @@ def create_order(
 
     is_bank = payment_method == "bank_transfer"
     order = Order(
+        code=new_order_code(db),
         customer_name=customer_name,
         customer_email=customer_email,
         customer_phone=customer_phone,
@@ -237,12 +247,13 @@ def create_order(
     order_limiter.hit(ip)
 
     send_email(
-        background_tasks, order, f"CahStopCap order #{order.id} received", "order_received",
+        background_tasks, order, f"CahStopCap order {order.code} received", "order_received",
         bank_details=BANK_TRANSFER_DETAILS, upload_url=upload_url,
     )
 
     return {
-        "id": order.id,
+        # Only the public code: the internal id would reveal the order count.
+        "code": order.code,
         "customer_name": order.customer_name,
         "customer_email": order.customer_email,
         "fulfillment_type": order.fulfillment_type,
@@ -357,7 +368,7 @@ async def proof_upload_submit(
     db.commit()
 
     owner_message = emails.prepare(
-        emails.GMAIL_ADDRESS, f"Proof of payment uploaded for order #{order.id}", "owner_proof_uploaded",
+        emails.GMAIL_ADDRESS, f"Proof of payment uploaded for order {order.code}", "owner_proof_uploaded",
         order=order, admin_url=f"{site_url(request)}/admin",
     )
     background_tasks.add_task(emails.deliver, owner_message)
@@ -392,6 +403,7 @@ def serialize_order(o: Order) -> dict:
     proof = o.latest_proof
     return {
         "id": o.id,
+        "code": o.code,
         "customer_name": o.customer_name,
         "customer_email": o.customer_email,
         "customer_phone": o.customer_phone,
@@ -475,7 +487,7 @@ def admin_schedule_order(
     order.confirmed_at = order.confirmed_at or utc_now()
     db.commit()
 
-    subject = f"Your CahStopCap {order.scheduled_method} {'has changed' if updated else 'is confirmed'} (order #{order.id})"
+    subject = f"Your CahStopCap {order.scheduled_method} {'has changed' if updated else 'is confirmed'} (order {order.code})"
     send_email(background_tasks, order, subject, "delivery_confirmed", updated=updated)
     return serialize_order(order)
 
@@ -509,7 +521,7 @@ def admin_cancel_order(
     order.cancelled_at = utc_now()
     order.proof_token_hash = None
     db.commit()
-    send_email(background_tasks, order, f"Your CahStopCap order #{order.id} was cancelled", "order_cancelled")
+    send_email(background_tasks, order, f"Your CahStopCap order {order.code} was cancelled", "order_cancelled")
     return serialize_order(order)
 
 
@@ -541,7 +553,7 @@ def admin_validate_payment(
     order.proof_token_hash = None
     order.proof_reject_reason = None
     db.commit()
-    send_email(background_tasks, order, f"Payment received for CahStopCap order #{order.id}", "payment_received")
+    send_email(background_tasks, order, f"Payment received for CahStopCap order {order.code}", "payment_received")
     return serialize_order(order)
 
 
@@ -567,7 +579,7 @@ def admin_reject_payment(
     upload_url = issue_upload_link(request, order)
     db.commit()
     send_email(
-        background_tasks, order, f"Please re-upload your proof of payment (order #{order.id})",
+        background_tasks, order, f"Please re-upload your proof of payment (order {order.code})",
         "proof_rejected", upload_url=upload_url,
     )
     return serialize_order(order)
@@ -591,7 +603,7 @@ def admin_send_upload_link(
     upload_url = issue_upload_link(request, order)
     db.commit()
     send_email(
-        background_tasks, order, f"Upload your proof of payment (order #{order.id})", "upload_link",
+        background_tasks, order, f"Upload your proof of payment (order {order.code})", "upload_link",
         bank_details=BANK_TRANSFER_DETAILS, upload_url=upload_url,
     )
     return serialize_order(order)
@@ -606,10 +618,10 @@ def admin_get_proof(proof_id: int, db: Session = Depends(get_db), _owner=Depends
     if proof.content_type == "application/pdf":
         # PDFs download rather than open: a customer's PDF could contain
         # scripts, and browsers won't show PDFs inside a sandbox.
-        headers["Content-Disposition"] = f'attachment; filename="order-{proof.order_id}-proof.pdf"'
+        headers["Content-Disposition"] = f'attachment; filename="{proof.order.code}-proof.pdf"'
     else:
         # Images were re-encoded on upload; show them in a locked-down sandbox.
-        headers["Content-Disposition"] = f'inline; filename="order-{proof.order_id}-proof.webp"'
+        headers["Content-Disposition"] = f'inline; filename="{proof.order.code}-proof.webp"'
         headers["Content-Security-Policy"] = "sandbox"
     return Response(content=proof.data, media_type=proof.content_type, headers=headers)
 
@@ -634,6 +646,7 @@ def find_overlaps(entries: list[tuple[int, datetime]], minutes: int) -> set[int]
 def order_summary(o: Order, now_utc: datetime) -> dict:
     return {
         "id": o.id,
+        "code": o.code,
         "customer_name": o.customer_name,
         "total_price": float(o.total_price),
         "payment_method": o.payment_method,
@@ -705,13 +718,13 @@ def admin_dashboard_data(
                 if o.status == "confirmed" and o.scheduled_at and o.scheduled_at < now_local]
 
     outstanding = [
-        {**order_summary(o, now_utc), "overdue": o.created_at < overdue_before}
+        {**order_summary(o, now_utc), "overdue": bool(o.created_at and o.created_at < overdue_before)}
         for o in open_orders
         if o.payment_method == "bank_transfer" and o.payment_status in ("awaiting_proof", "proof_submitted")
     ]
     unconfirmed_overdue = [
         order_summary(o, now_utc) for o in open_orders
-        if o.status == "placed" and o.created_at < overdue_before
+        if o.status == "placed" and o.created_at and o.created_at < overdue_before
     ]
 
     hats = db.execute(select(Hat).where(Hat.is_available == True).order_by(Hat.stock_quantity, Hat.name)).scalars().all()  # noqa: E712
