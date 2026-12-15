@@ -11,3 +11,5 @@ psycopg[binary]
 itsdangerous
 python-multipart
 Pillow
+# Time-zone data for STORE_TIMEZONE, in case the server has none.
+tzdata

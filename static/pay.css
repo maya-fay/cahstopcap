@@ -1,0 +1,34 @@
+/* Proof-of-payment upload pages (templates/pay*.html) */
+.pay-card { max-width: 560px; margin: 0 auto; text-align: left; }
+.pay-card h3 { text-align: center; }
+.pay-card .button { display: block; text-align: center; margin-top: 1rem; }
+
+.pay-customer {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 1rem;
+  margin: 1rem 0;
+  font-size: 0.95rem;
+}
+.pay-customer dt { color: #666; }
+.pay-customer dd { margin: 0; overflow-wrap: anywhere; }
+
+.pay-bank-details {
+  font-family: inherit;
+  white-space: pre-wrap;
+  background: #f5f5f5;
+  padding: 0.75rem;
+  border-radius: 6px;
+  margin: 0.5rem 0;
+}
+
+.pay-form { margin-top: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem; }
+.pay-form input[type="file"] { padding: 0.6rem; border: 1px dashed #999; border-radius: 6px; background: #fafafa; }
+.pay-note { font-size: 0.85rem; color: #666; margin: 0; text-align: center; }
+
+.pay-rejected {
+  background: #fff4f4;
+  border-left: 3px solid #8b0000;
+  padding: 0.6rem 0.8rem;
+  margin: 0.75rem 0;
+}

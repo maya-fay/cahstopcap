@@ -1,0 +1,11 @@
+{% extends "_layout.html" %}
+{% block body %}
+<p>Hi {{ order.customer_name }},</p>
+<p>Good news: your proof of payment for order <strong>{{ order.code }}</strong> ({{ order.total_price | money }}) has been validated. Your order is paid.</p>
+{% if order.status == "confirmed" %}
+<p>Your {{ order.scheduled_method }} is still set for <strong>{{ order.scheduled_at | when }}</strong> at {{ order.scheduled_location }}.</p>
+{% else %}
+<p>We'll be in touch to confirm the {{ "delivery" if order.fulfillment_type == "delivery" else "pickup" }} details.</p>
+{% endif %}
+<p>Thanks for shopping with CahStopCap!</p>
+{% endblock %}

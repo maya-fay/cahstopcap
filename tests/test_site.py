@@ -4,7 +4,9 @@ import pytest
 from sqlalchemy import text
 from starlette.requests import Request
 
+import emails
 import main
+import web
 from conftest import OWNER_PASSWORD
 from database import engine
 from migrations import MIGRATIONS, run_migrations
@@ -18,36 +20,36 @@ def fake_request(headers=None, peer="10.0.0.1"):
 
 
 def test_ip_ignores_visitor_written_forwarded_entries(monkeypatch):
-    monkeypatch.setattr(main, "CLIENT_IP_SOURCE", "x-forwarded-for")
-    monkeypatch.setattr(main, "TRUSTED_PROXY_HOPS", 1)
+    monkeypatch.setattr(web, "CLIENT_IP_SOURCE", "x-forwarded-for")
+    monkeypatch.setattr(web, "TRUSTED_PROXY_HOPS", 1)
     # The visitor typed "1.2.3.4"; the proxy appended the real 203.0.113.9.
     req = fake_request({"X-Forwarded-For": "1.2.3.4, 203.0.113.9"})
-    assert main.client_ip(req) == "203.0.113.9"
+    assert web.client_ip(req) == "203.0.113.9"
 
 
 def test_ip_with_two_proxies(monkeypatch):
-    monkeypatch.setattr(main, "CLIENT_IP_SOURCE", "x-forwarded-for")
-    monkeypatch.setattr(main, "TRUSTED_PROXY_HOPS", 2)
+    monkeypatch.setattr(web, "CLIENT_IP_SOURCE", "x-forwarded-for")
+    monkeypatch.setattr(web, "TRUSTED_PROXY_HOPS", 2)
     req = fake_request({"X-Forwarded-For": "1.2.3.4, 203.0.113.9, 172.68.0.5"})
-    assert main.client_ip(req) == "203.0.113.9"
+    assert web.client_ip(req) == "203.0.113.9"
 
 
 def test_ip_falls_back_to_peer_on_missing_or_junk_header(monkeypatch):
-    monkeypatch.setattr(main, "CLIENT_IP_SOURCE", "x-forwarded-for")
-    monkeypatch.setattr(main, "TRUSTED_PROXY_HOPS", 1)
-    assert main.client_ip(fake_request()) == "10.0.0.1"
-    assert main.client_ip(fake_request({"X-Forwarded-For": "not-an-ip"})) == "10.0.0.1"
+    monkeypatch.setattr(web, "CLIENT_IP_SOURCE", "x-forwarded-for")
+    monkeypatch.setattr(web, "TRUSTED_PROXY_HOPS", 1)
+    assert web.client_ip(fake_request()) == "10.0.0.1"
+    assert web.client_ip(fake_request({"X-Forwarded-For": "not-an-ip"})) == "10.0.0.1"
 
 
 def test_ip_from_cloudflare_header(monkeypatch):
-    monkeypatch.setattr(main, "CLIENT_IP_SOURCE", "cf-connecting-ip")
+    monkeypatch.setattr(web, "CLIENT_IP_SOURCE", "cf-connecting-ip")
     req = fake_request({"CF-Connecting-IP": "198.51.100.7", "X-Forwarded-For": "1.2.3.4"})
-    assert main.client_ip(req) == "198.51.100.7"
+    assert web.client_ip(req) == "198.51.100.7"
 
 
 def test_spoofed_forwarded_for_does_not_reset_rate_limit(client, make_hat, monkeypatch):
     from conftest import order_payload
-    monkeypatch.setattr(main, "CLIENT_IP_SOURCE", "x-forwarded-for")
+    monkeypatch.setattr(web, "CLIENT_IP_SOURCE", "x-forwarded-for")
     hat = make_hat(stock_quantity=50)
     for i in range(6):
         res = client.post(
@@ -93,7 +95,14 @@ def test_admin_hat_prices_are_exact_and_validated(owner):
 
 # ── Pages ───────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("path", ["/", "/showroom", "/cart", "/contact"])
+def test_private_pages_are_not_indexed(client):
+    res = client.get("/cart")
+    assert res.status_code == 200
+    assert '<meta name="robots" content="noindex"' in res.text
+    assert 'property="og:url"' not in res.text
+
+
+@pytest.mark.parametrize("path", ["/", "/showroom", "/contact"])
 def test_pages_render_with_meta_tags(client, path):
     res = client.get(path)
     assert res.status_code == 200
@@ -112,8 +121,8 @@ def test_hat_page_names_the_hat_for_link_previews(client, make_hat):
 
 
 def test_money_format():
-    assert main.format_money(Decimal("30.00")) == "$30"
-    assert main.format_money(Decimal("1999.5")) == "$1,999.50"
+    assert emails.format_money(Decimal("30.00")) == "$30"
+    assert emails.format_money(Decimal("1999.5")) == "$1,999.50"
 
 
 def test_missing_hat_page_is_404(client):

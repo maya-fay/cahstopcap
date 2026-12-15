@@ -1,0 +1,8 @@
+Hi {{ order.customer_name }},
+
+Your order {{ order.code }} has been cancelled.
+
+{% include "_order_lines.txt" %}
+
+If you think this is a mistake, or you'd still like these hats, please get in touch.
+{% include "_footer.txt" %}

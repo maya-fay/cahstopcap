@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  {% set page_title = "Upload proof of payment" %}
+  {% set noindex = true %}
+  {% set extra_css = ['/static/cart.css?v=4', '/static/pay.css?v=1'] %}
+{% include "partials/head.html" %}
+</head>
+<body class="index">
+{% include "partials/site_header.html" %}
+
+  <section class="cart-page pay-page">
+    <h2 class="showroom-header">PROOF OF PAYMENT</h2>
+
+    <div class="cart-confirmation pay-card">
+      <h3>Order {{ order.code }}</h3>
+      {% if order.proof_reject_reason %}
+      <p class="pay-rejected"><strong>We couldn't validate your last upload:</strong> {{ order.proof_reject_reason }}</p>
+      {% endif %}
+
+      <dl class="pay-customer">
+        <dt>Name</dt><dd>{{ order.customer_name }}</dd>
+        <dt>Email</dt><dd>{{ order.customer_email }}</dd>
+        <dt>Phone</dt><dd>{{ order.customer_phone }}</dd>
+        <dt>{{ "Delivery to" if order.fulfillment_type == "delivery" else "Pickup" }}</dt>
+        <dd>{{ order.delivery_address if order.fulfillment_type == "delivery" else "We'll confirm the place and time" }}</dd>
+      </dl>
+
+      <div class="order-preview">
+        {% for item in order.items %}
+        <div class="order-preview-row">
+          <div class="order-preview-info">
+            <h4>{{ item.hat.name if item.hat else "Item" }}</h4>
+            <p>Qty: {{ item.quantity }}</p>
+          </div>
+          <div class="order-preview-amount">{{ (item.price * item.quantity) | money }}</div>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="order-preview-total">
+        <span>Total</span>
+        <span>{{ order.total_price | money }}</span>
+      </div>
+
+      {% if bank_details %}
+      <div class="bank-transfer-card">
+        <h4>Bank transfer details</h4>
+        <pre class="pay-bank-details">{{ bank_details }}</pre>
+        <p>Use <strong>{{ order.code }}</strong> as the reference.</p>
+      </div>
+      {% endif %}
+
+      <form class="pay-form" method="post" enctype="multipart/form-data">
+        <label class="cart-name-label">
+          Proof of payment (photo, screenshot or PDF, up to {{ max_mb }} MB)
+          <input type="file" name="file" accept="image/*,application/pdf" required />
+        </label>
+        {% if error %}<p class="cart-row-warning" role="alert">{{ error }}</p>{% endif %}
+        <button type="submit" class="button place-order-btn">Upload proof of payment</button>
+        <p class="pay-note">You can only upload once. We'll email you when your payment is validated.</p>
+      </form>
+    </div>
+  </section>
+
+  <script>
+    // Stop double-submits on slow connections.
+    document.querySelector('.pay-form').addEventListener('submit', (e) => {
+      const btn = e.target.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      btn.textContent = 'Uploading...';
+    });
+  </script>
+{% include "partials/site_footer.html" %}
+</body>
+</html>

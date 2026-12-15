@@ -1,0 +1,17 @@
+{% extends "_layout.html" %}
+{% block body %}
+<p>Hi {{ order.customer_name }},</p>
+<p>{% if updated %}We've updated the{% else %}Here are the confirmed{% endif %} {{ order.scheduled_method }} details for order <strong>{{ order.code }}</strong>:</p>
+<table role="presentation" style="width:100%;border-collapse:collapse;font-size:15px;background:#f5f5f5;border-radius:6px;margin:8px 0 16px;">
+  <tr><td style="padding:10px 12px 4px;color:#666;width:90px;">{{ order.scheduled_method | capitalize }}</td><td style="padding:10px 12px 4px;font-weight:bold;">{{ order.scheduled_at | when }}</td></tr>
+  <tr><td style="padding:4px 12px 10px;color:#666;">Where</td><td style="padding:4px 12px 10px;font-weight:bold;">{{ order.scheduled_location }}</td></tr>
+</table>
+<p style="margin-bottom:0;">Your order:</p>
+{% include "_order_table.html" %}
+{% if order.payment_method == "bank_transfer" %}
+<p>{% if order.payment_status == "received" %}Your payment has been received.{% else %}Remember: we still need your proof of payment before we can hand over your order. Use the upload link in your order confirmation email.{% endif %}</p>
+{% else %}
+<p>Please have {{ order.total_price | money }} in cash ready.</p>
+{% endif %}
+<p><strong>Need to change anything?</strong> Reach out {% if phone %}on {{ phone }} or {% endif %}on Instagram {{ instagram }}.</p>
+{% endblock %}

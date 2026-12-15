@@ -1,0 +1,7 @@
+PAY BY BANK TRANSFER
+Please send {{ order.total_price | money }} to:
+
+{{ bank_details }}
+
+Use order {{ order.code }} as the reference. Then upload a screenshot or photo of your proof of payment here (the link works until you upload):
+{{ upload_url }}

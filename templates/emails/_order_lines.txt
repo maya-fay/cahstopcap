@@ -1,0 +1,4 @@
+{% for item in order.items %}
+- {{ item.hat.name if item.hat else "Item" }} x{{ item.quantity }} — {{ (item.price * item.quantity) | money }}
+{% endfor %}
+Total: {{ order.total_price | money }}

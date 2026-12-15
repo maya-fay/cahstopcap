@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en">
+<body style="margin:0;padding:0;background:#f4f4f4;">
+  <div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;padding:24px 20px;background:#ffffff;color:#222;font-size:15px;line-height:1.5;">
+    <img src="cid:cahstopcap_logo" alt="CahStopCap" width="96" style="width:96px;display:block;margin:0 auto 16px;" />
+    {% block body %}{% endblock %}
+    <hr style="border:none;border-top:1px solid #e5e5e5;margin:24px 0 12px;" />
+    <p style="font-size:13px;color:#666;margin:0;">
+      Questions? {% if phone %}Call or WhatsApp {{ phone }}, {% endif %}DM us on Instagram {{ instagram }} or reply to this email.
+    </p>
+  </div>
+</body>
+</html>

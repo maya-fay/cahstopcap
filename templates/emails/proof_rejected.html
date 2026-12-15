@@ -1,0 +1,11 @@
+{% extends "_layout.html" %}
+{% block body %}
+<p>Hi {{ order.customer_name }},</p>
+<p>We couldn't validate the proof of payment you uploaded for order <strong>{{ order.code }}</strong>.</p>
+{% if order.proof_reject_reason %}<p style="background:#fff4f4;border-left:3px solid #8b0000;padding:8px 12px;">{{ order.proof_reject_reason }}</p>{% endif %}
+<p>Please upload it again:</p>
+<p style="text-align:center;margin:16px 0;">
+  <a href="{{ upload_url }}" style="display:inline-block;background:#8b0000;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:6px;font-weight:bold;">Upload proof of payment</a>
+</p>
+<p style="font-size:13px;color:#666;">If the button doesn't work, copy this into your browser:<br>{{ upload_url }}</p>
+{% endblock %}
