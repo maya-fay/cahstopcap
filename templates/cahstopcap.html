@@ -1,13 +1,8 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CahStopCap</title>
-  <link rel="icon" type="image/png" href="/static/logo.png" />
-  <link rel="apple-touch-icon" href="/static/logo.png" />
-    <link rel="stylesheet" href="/static/styles.css?v=2" />
-    <link rel="stylesheet" href="/static/showroom.css?v=2" />
+  {% set extra_css = [] %}
+{% include "partials/head.html" %}
     <style>
       header {
         background-color: black;
@@ -23,8 +18,8 @@
       .header-logo {
         display: flex;
         justify-content: center;
-        height: 500px;
-        width: 500px;
+        height: 300px;
+        width: 300px;
       }
 
       .header-logo img {
@@ -79,7 +74,7 @@
       <div class="carousel-track">
         {% for slide in slides %}
         <div class="carousel-slide">
-          <img src="{{ slide.image_url if (slide.image_url.startswith('http') or slide.image_url.startswith('/')) else '/' + slide.image_url }}" alt="{{ slide.title or 'CahStopCap' }}">
+          <img src="{{ slide.image_url if (slide.image_url.startswith('http') or slide.image_url.startswith('/')) else '/' + slide.image_url }}" alt="{{ slide.title or 'CahStopCap' }}"{% if not loop.first %} loading="lazy"{% endif %}>
           {% if slide.show_caption %}
           <div class="caption">
             <h2>{{ slide.title }}</h2>
@@ -107,7 +102,7 @@
     <section class="about-section" id="about">
       <div class="about-container">
         <div class="about-image">
-          <img src="/static/assets/about-pic.PNG" alt="Our Hat Store">
+          <img src="/static/assets/about-pic.jpg" alt="CahStopCap caps" loading="lazy" width="500" height="500">
         </div>
         <div class="about-text">
           <h2>About Us</h2>
@@ -121,30 +116,7 @@
       </div>
     </section>
 
-    <footer>
-      <div class="footer-info">
-        <div>
-          <h4>Find Us</h4>
-          <p>Based in Kingston</p>
-        </div>
-        <div id="contact">
-          <h4>Contact</h4>
-          <div class="footer-social">
-            <a href="mailto:cahstopcap@gmail.com" class="footer-icon-link" aria-label="Email us">
-              <svg viewBox="0 0 24 24" class="email-icon" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <rect x="2" y="4" width="20" height="16" rx="2" stroke="white" stroke-width="1.6"/>
-                <path d="M3 6.5L12 13L21 6.5" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-            </a>
-            <a href="https://www.instagram.com/cahstopcap?igsh=MWJseGo2M2pxcWp1eg==" target="_blank" class="footer-icon-link">
-              <img src="/static/assets/instagram.png" class="ig-logo" alt="Instagram" />
-            </a>
-          </div>
-        </div>
-      </div>
-    </footer>
-
-    <script src="/static/js/escape.js"></script>
+{% include "partials/site_footer.html" %}
 
     <script>
       const carouselTrack = document.querySelector('.carousel-track');
@@ -171,6 +143,7 @@
       }
 
       function updateCarousel() {
+        if (totalSlides === 0) return; // no active slides
         const slide = carouselSlides[0];
         const slideWidth = slide.getBoundingClientRect().width;
         const gap = 20;
@@ -212,44 +185,6 @@
       // ── Homepage showroom preview ─────────────────────────────────
       const HOME_PREVIEW_COUNT = 15; // 3 rows at the 5-column desktop breakpoint
 
-      function resolveImagePath(url) {
-        if (!url) return '/static/assets/placeholder.jpg';
-        if (url.startsWith('http') || url.startsWith('/')) return url;
-        return '/' + url;
-      }
-
-      function getCart() {
-        return JSON.parse(localStorage.getItem('cart') || '{}');
-      }
-
-      function saveCart(cart) {
-        localStorage.setItem('cart', JSON.stringify(cart));
-        updateCartBadge(cart);
-      }
-
-      function updateCartBadge(cart) {
-        const count = Object.values(cart).reduce((sum, qty) => sum + qty, 0);
-        document.querySelectorAll('.cart-count-badge').forEach(el => el.textContent = count);
-      }
-
-      function addToCart(hatId, stockQuantity) {
-        const cart = getCart();
-        const nextQty = (cart[hatId] || 0) + 1;
-        const capped = nextQty > stockQuantity;
-        cart[hatId] = Math.min(nextQty, stockQuantity);
-        saveCart(cart);
-        return capped ? 'capped' : 'added';
-      }
-
-      let toastTimeout;
-      function showToast(message) {
-        const toast = document.getElementById('toast');
-        toast.textContent = message;
-        toast.classList.add('show');
-        clearTimeout(toastTimeout);
-        toastTimeout = setTimeout(() => toast.classList.remove('show'), 2200);
-      }
-
       async function loadHomeHats() {
         const grid = document.getElementById('homeHatGrid');
         try {
@@ -272,53 +207,9 @@
           return;
         }
 
-        hats.forEach(hat => {
-          const card = document.createElement('div');
-          const outOfStock = hat.stock_quantity <= 0;
-          card.className = 'hat-card' + (outOfStock ? ' out-of-stock' : '');
-
-          const price = hat.price.toLocaleString('en-US', {
-            style: 'currency',
-            currency: 'USD',
-            minimumFractionDigits: 0
-          });
-
-          const imgSrc = resolveImagePath(hat.image_url);
-
-          card.innerHTML = `
-            <div class="hat-card-image">
-              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(hat.name)}" loading="lazy" />
-              ${outOfStock ? '<span class="out-of-stock-badge">Out of Stock</span>' : ''}
-            </div>
-            <div class="hat-card-info">
-              <h3 class="hat-name">${escapeHtml(hat.name)}</h3>
-              <p class="hat-price">${price}</p>
-            </div>
-            <div class="hat-card-actions">
-              <button class="cart-button" data-hat-id="${hat.id}" ${outOfStock ? 'disabled' : ''}>Add to Cart</button>
-              <a href="/hat/${hat.id}" class="more-details" ${outOfStock ? 'aria-disabled="true" tabindex="-1"' : ''}>View Details</a>
-            </div>
-          `;
-
-          const cartBtn = card.querySelector('.cart-button');
-          if (!outOfStock) {
-            cartBtn.addEventListener('click', () => {
-              const result = addToCart(hat.id, hat.stock_quantity);
-              if (result === 'capped') {
-                showToast(`Only ${hat.stock_quantity} of "${hat.name}" in stock`);
-              } else {
-                showToast(`${hat.name} added to cart`);
-              }
-            });
-          } else {
-            card.querySelector('.more-details').addEventListener('click', (e) => e.preventDefault());
-          }
-
-          grid.appendChild(card);
-        });
+        hats.forEach(hat => grid.appendChild(createHatCard(hat)));
       }
 
-      updateCartBadge(getCart());
       loadHomeHats();
     </script>
 </body>

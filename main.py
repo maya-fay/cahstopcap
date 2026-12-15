@@ -1,19 +1,22 @@
+import base64
 import html
 import io
+import ipaddress
 import os
 import secrets
+import smtplib
 import threading
 import time
-from collections import defaultdict, deque
-import smtplib
-import base64
-import uuid
-import urllib.request
 import urllib.parse
-from pathlib import Path
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
+import urllib.request
+import uuid
+from collections import defaultdict, deque
+from datetime import datetime, timedelta
+from decimal import Decimal
 from email.mime.image import MIMEImage
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from pathlib import Path
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Request, HTTPException, UploadFile
 from fastapi.exceptions import RequestValidationError
@@ -22,16 +25,14 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, select, text
-from sqlalchemy.orm import sessionmaker, Session
-from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
-import psycopg2
-from psycopg2 import sql
-from psycopg2.extras import RealDictCursor
-from models import Hat, Category, Order, OrderItem, CarouselSlide, UploadedImage
 
-from database import engine, SessionLocal, Base, get_db
+from database import engine, SessionLocal, get_db
+from migrations import run_migrations
+from models import Hat, Order, OrderItem, CarouselSlide, UploadedImage
+
 app = FastAPI()
 
 # Anything other than ENVIRONMENT=development is treated as production, so a
@@ -59,6 +60,10 @@ app.add_middleware(
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    # Render terminates HTTPS at its load balancer; this makes absolute URLs
+    # (share-preview images) use https.
+    if request.headers.get("x-forwarded-proto") in ("http", "https"):
+        request.scope["scheme"] = request.headers["x-forwarded-proto"]
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
@@ -106,10 +111,53 @@ class RateLimiter:
             self.hits.pop(key, None)
 
 
+# Where the visitor's IP comes from. Behind Render's load balancer the TCP
+# peer is the balancer, so the IP has to be read from a header — but only
+# from a part of it that the visitor can't write themselves:
+#   x-forwarded-for (default): each proxy *appends* the address it received
+#     the request from, so count TRUSTED_PROXY_HOPS entries from the right.
+#     Anything further left may have been typed by the visitor.
+#   cf-connecting-ip: use Cloudflare's header. Only safe if every request
+#     really passes through Cloudflare (it overwrites the header).
+#   direct: use the TCP peer (no proxy in front, e.g. local development).
+# Log in to the dashboard and open /admin/ip-check to see which is right.
+CLIENT_IP_SOURCE = os.getenv("CLIENT_IP_SOURCE", "x-forwarded-for").strip().lower()
+try:
+    TRUSTED_PROXY_HOPS = max(1, int(os.getenv("TRUSTED_PROXY_HOPS", "1")))
+except ValueError:
+    TRUSTED_PROXY_HOPS = 1
+
+
+def _valid_ip(value: str | None) -> str | None:
+    if not value:
+        return None
+    value = value.strip()
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return None
+    return value
+
+
 def client_ip(request: Request) -> str:
-    # Uvicorn is started with --proxy-headers (see render.yaml), so this is
-    # the visitor's IP rather than Render's load balancer.
-    return request.client.host if request.client else "unknown"
+    """The visitor's IP, used as the key for rate limits."""
+    # The TCP peer. uvicorn must run *without* --proxy-headers, which would
+    # overwrite this with the visitor-controlled left end of X-Forwarded-For.
+    peer = request.scope.get("client")
+    peer_ip = peer[0] if peer else "unknown"
+
+    if CLIENT_IP_SOURCE == "direct":
+        return peer_ip
+
+    if CLIENT_IP_SOURCE == "cf-connecting-ip":
+        return _valid_ip(request.headers.get("cf-connecting-ip")) or peer_ip
+
+    forwarded = [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+    if len(forwarded) >= TRUSTED_PROXY_HOPS:
+        ip = _valid_ip(forwarded[-TRUSTED_PROXY_HOPS])
+        if ip:
+            return ip
+    return peer_ip
 
 
 login_limiter = RateLimiter(max_hits=5, window_seconds=15 * 60)        # failed logins per IP
@@ -131,13 +179,27 @@ async def readable_validation_error(request: Request, exc: RequestValidationErro
         messages.append(f"{field}: {err.get('msg')}" if field else str(err.get("msg")))
     return JSONResponse(status_code=422, content={"detail": "; ".join(messages) or "Invalid request"})
 
-ORDER_STATUSES = ["placed", "processing", "out_for_delivery", "completed"]
+ORDER_STATUSES = ["placed", "processing", "out_for_delivery", "completed", "cancelled"]
 STATUS_LABELS = {
     "placed": "Placed",
     "processing": "Processing",
     "out_for_delivery": "Out for Delivery",
     "completed": "Completed",
+    "cancelled": "Cancelled",
 }
+# Orders in these states still hold their hats. Cancelling one puts the
+# stock back; a cancelled order can't be reopened.
+OPEN_ORDER_STATUSES = {"placed", "processing", "out_for_delivery"}
+
+# Stock is reserved when an order is placed (nobody pays online). An order
+# the owner hasn't moved past "Placed" within this many hours is cancelled
+# and its hats go back on sale, so fake orders can't lock up stock. The hold
+# is stamped on each order when it's placed: changing this only affects new
+# orders, and orders from before holds existed never expire. 0 = no holds.
+try:
+    ORDER_HOLD_HOURS = max(0, int(os.getenv("ORDER_HOLD_HOURS", "72")))
+except ValueError:
+    ORDER_HOLD_HOURS = 72
 FULFILLMENT_TYPES = ["pickup", "delivery"]
 PAYMENT_METHODS = ["bank_transfer", "cash_on_delivery"]
 
@@ -151,14 +213,10 @@ TWILIO_FROM_NUMBER = os.getenv("TWILIO_FROM_NUMBER")
 BUSINESS_INSTAGRAM_HANDLE = "@cahstopcap"
 LOGO_PATH = os.path.join(os.path.dirname(__file__), "static", "logo-email.png")
 
-# TODO: replace with the real bank details.
-BANK_TRANSFER_DETAILS = (
-    "Bank: [NCB]\n"
-    "Account Name: [Mario Hudson]\n"
-    "Account Number: []\n"
-    "Account Type: [ACCOUNT TYPE]\n"
-    "Branch: [BRANCH]"
-)
+# Set on the host, one detail per line (in Render you can paste several
+# lines into the value). Bank-transfer orders are refused until it is set,
+# so customers never get half-filled instructions.
+BANK_TRANSFER_DETAILS = os.getenv("BANK_TRANSFER_DETAILS", "").replace("\\n", "\n").strip()
 
 
 def build_bank_details_message(customer_name: str) -> str:
@@ -170,7 +228,7 @@ def build_bank_details_message(customer_name: str) -> str:
     )
 
 
-def send_status_email(to_email: str, customer_name: str, order_id: int, status: str):
+def send_status_email(to_email: str, customer_name: str, order_id: int, status: str, note: str = ""):
     if not to_email:
         return
 
@@ -182,7 +240,8 @@ def send_status_email(to_email: str, customer_name: str, order_id: int, status: 
     msg = MIMEText(
         f"Hi {customer_name},\n\n"
         f"Your CahStopCap order #{order_id} is now: {label}.\n\n"
-        f"Thanks for shopping with us!\n"
+        + (f"{note}\n\n" if note else "")
+        + "Thanks for shopping with us!\n"
     )
     msg["Subject"] = f"CahStopCap Order #{order_id} — {label}"
     msg["From"] = GMAIL_ADDRESS
@@ -298,6 +357,15 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 # Jinja2 templates
 templates = Jinja2Templates(directory="templates")
 
+
+def format_money(amount) -> str:
+    """$19.99 / $30 — the same as formatPrice() in static/js/shop.js."""
+    text = f"${Decimal(amount):,.2f}"
+    return text[:-3] if text.endswith(".00") else text
+
+
+templates.env.filters["money"] = format_money
+
 ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 IMAGE_CONTENT_TYPES = {
     ".jpg": "image/jpeg",
@@ -322,21 +390,7 @@ def shrink_image(contents: bytes) -> bytes:
     image.save(out, format="WEBP", quality=80, method=6)
     return out.getvalue()
 
-Base.metadata.create_all(bind=engine)
-
-
-def migrate_carousel_slides():
-    with engine.begin() as conn:
-        conn.execute(text(
-            "ALTER TABLE carousel_slides ADD COLUMN IF NOT EXISTS show_caption BOOLEAN NOT NULL DEFAULT TRUE"
-        ))
-        conn.execute(text(
-            "UPDATE carousel_slides SET image_url = 'static/assets/ydys1.jpeg' "
-            "WHERE image_url = 'static/assets/ydys1.jpg'"
-        ))
-
-
-migrate_carousel_slides()
+run_migrations(engine)
 
 DEFAULT_CAROUSEL_SLIDES = [
     {"image_url": "static/assets/james-cahstop-trucker.jpeg", "title": "CAHSTOPCAP", "button_text": "Shop Now", "button_link": "/showroom", "sort_order": 0},
@@ -344,7 +398,7 @@ DEFAULT_CAROUSEL_SLIDES = [
     {"image_url": "static/assets/cahstop-bucket-carni.JPG", "title": "Never Miss RRWNZDZ", "button_text": "Check It Out", "button_link": "/showroom", "sort_order": 2},
     {"image_url": "static/assets/ydys1.jpeg", "title": "YDYS", "button_text": "Shop Now", "button_link": "/showroom", "sort_order": 3},
     {"image_url": "static/assets/collabs.jpg", "title": "COLLABS", "button_text": "Shop Now", "button_link": "/showroom", "sort_order": 4},
-    {"image_url": "static/assets/caps-on-sti.jpg", "title": "CAHSTOPCAP", "button_text": "Shop Now", "button_link": "/showroom", "sort_order": 5},
+    {"image_url": "static/assets/cars_on_sti.jpeg", "title": "CAHSTOPCAP", "button_text": "Shop Now", "button_link": "/showroom", "sort_order": 5},
 ]
 
 
@@ -367,21 +421,72 @@ async def home(request: Request, db: Session = Depends(get_db)):
     slides = db.execute(
         select(CarouselSlide).where(CarouselSlide.is_active == True).order_by(CarouselSlide.sort_order)
     ).scalars().all()
-    return templates.TemplateResponse("cahstopcap.html", {"request": request, "slides": slides})
-
-
-# Database dependency
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
+    return templates.TemplateResponse(request, "cahstopcap.html", {"slides": slides})
 
 
 def require_owner(request: Request):
     if not request.session.get("is_owner"):
         raise HTTPException(status_code=401, detail="Not authenticated")
+
+
+# =========================================================
+# ORDERS — stock holds
+# =========================================================
+
+def restock_order(db: Session, order: Order):
+    """Put an order's hats back on sale. Done as `stock = stock + n` in SQL so
+    an order placed at the same moment can't overwrite the count."""
+    for item in order.items:
+        db.execute(
+            update(Hat)
+            .where(Hat.id == item.hat_id)
+            .values(stock_quantity=Hat.stock_quantity + item.quantity)
+        )
+
+
+EXPIRY_CHECK_INTERVAL = 60  # seconds; the check runs on normal page traffic
+_last_expiry_check = 0.0
+_expiry_lock = threading.Lock()
+
+
+def release_expired_orders(db: Session, force: bool = False):
+    """Cancel orders that have sat in "Placed" longer than ORDER_HOLD_HOURS
+    and release their stock. Cheap to call often: it only queries the
+    database about once a minute."""
+    global _last_expiry_check
+    if ORDER_HOLD_HOURS <= 0:
+        return
+    with _expiry_lock:
+        now = time.monotonic()
+        if not force and now - _last_expiry_check < EXPIRY_CHECK_INTERVAL:
+            return
+        _last_expiry_check = now
+
+    expired = db.execute(
+        select(Order)
+        .where(Order.status == "placed", Order.hold_expires_at < datetime.utcnow())
+        .with_for_update(skip_locked=True)
+    ).scalars().all()
+    if not expired:
+        db.rollback()  # release the (empty) lock
+        return
+
+    notices = []
+    for order in expired:
+        order.status = "cancelled"
+        restock_order(db, order)
+        notices.append((order.customer_email, order.customer_name, order.id))
+    db.commit()
+    print(f"[orders] released {len(notices)} order(s) not confirmed within {ORDER_HOLD_HOURS}h")
+
+    note = (
+        f"It wasn't confirmed within {ORDER_HOLD_HOURS} hours, so the hats were released. "
+        f"If you still want them, place a new order or message us on Instagram {BUSINESS_INSTAGRAM_HANDLE}."
+    )
+    for email, name, order_id in notices:
+        threading.Thread(
+            target=send_status_email, args=(email, name, order_id, "cancelled", note), daemon=True
+        ).start()
 
 
 # =========================================================
@@ -434,6 +539,23 @@ def get_uploaded_image(filename: str, db: Session = Depends(get_db)):
     )
 
 
+def serialize_hat(hat: Hat):
+    return {
+        "id": hat.id,
+        "name": hat.name,
+        "brand": hat.brand,
+        "price": float(hat.price),
+        "description": hat.description,
+        "category": hat.category,
+        "size": hat.size,
+        "color": hat.color,
+        "material": hat.material,
+        "image_url": hat.image_url,
+        "stock_quantity": hat.stock_quantity,
+        "is_available": hat.is_available,
+    }
+
+
 # GET all hats with optional filters
 @app.get("/api/hats")
 def get_hats(
@@ -445,81 +567,53 @@ def get_hats(
     size: str = None,
     db: Session = Depends(get_db)
 ):
+    release_expired_orders(db)
+
     query = select(Hat).where(Hat.is_available == True).order_by(Hat.id)
 
-    # Apply filters
     if category and category != "all":
         query = query.where(Hat.category == category)
-
-    if min_price:
+    if min_price is not None:
         query = query.where(Hat.price >= min_price)
-
-    if max_price:
+    if max_price is not None:
         query = query.where(Hat.price <= max_price)
-
     if color:
         query = query.where(Hat.color == color)
-
     if brand:
         query = query.where(Hat.brand == brand)
-
     if size:
         query = query.where(Hat.size == size)
 
-    hats = db.execute(query).scalars().all()
-
-    return [
-        {
-            "id": hat.id,
-            "name": hat.name,
-            "brand": hat.brand,
-            "price": hat.price,
-            "description": hat.description,
-            "category": hat.category,
-            "size": hat.size,
-            "color": hat.color,
-            "material": hat.material,
-            "image_url": hat.image_url,
-            "stock_quantity": hat.stock_quantity,
-            "is_available": hat.is_available
-        }
-        for hat in hats
-    ]
+    return [serialize_hat(hat) for hat in db.execute(query).scalars().all()]
 
 
 # GET a single hat's details
 @app.get("/api/hats/{hat_id}")
 def get_hat(hat_id: int, db: Session = Depends(get_db)):
+    release_expired_orders(db)
     hat = db.get(Hat, hat_id)
     if not hat or not hat.is_available:
         raise HTTPException(status_code=404, detail="Hat not found")
-
-    return {
-        "id": hat.id,
-        "name": hat.name,
-        "brand": hat.brand,
-        "price": hat.price,
-        "description": hat.description,
-        "category": hat.category,
-        "size": hat.size,
-        "color": hat.color,
-        "material": hat.material,
-        "image_url": hat.image_url,
-        "stock_quantity": hat.stock_quantity,
-        "is_available": hat.is_available
-    }
+    return serialize_hat(hat)
 
 
 # GET showroom page
 @app.get("/showroom", response_class=HTMLResponse)
 def get_showroom_page(request: Request):
-    return templates.TemplateResponse("showroom.html", {"request": request})
+    return templates.TemplateResponse(request, "showroom.html")
 
 
 # GET hat detail page
 @app.get("/hat/{hat_id}", response_class=HTMLResponse)
-def get_hat_detail_page(hat_id: int, request: Request):
-    return templates.TemplateResponse("hat_detail.html", {"request": request})
+def get_hat_detail_page(hat_id: int, request: Request, db: Session = Depends(get_db)):
+    # The page fills itself in with JavaScript; the hat is also passed in so
+    # the title and link previews (WhatsApp, Instagram) name the hat.
+    hat = db.get(Hat, hat_id)
+    if hat and not hat.is_available:
+        hat = None
+    return templates.TemplateResponse(
+        request, "hat_detail.html", {"hat": hat}, status_code=200 if hat else 404
+    )
 
 
 # =========================================================
@@ -528,12 +622,14 @@ def get_hat_detail_page(hat_id: int, request: Request):
 
 @app.get("/cart", response_class=HTMLResponse)
 def cart_page(request: Request):
-    return templates.TemplateResponse("cart.html", {"request": request})
+    return templates.TemplateResponse(
+        request, "cart.html", {"bank_transfer_enabled": bool(BANK_TRANSFER_DETAILS)}
+    )
 
 
 @app.get("/contact", response_class=HTMLResponse)
 def contact_page(request: Request):
-    return templates.TemplateResponse("contact.html", {"request": request})
+    return templates.TemplateResponse(request, "contact.html")
 
 
 class OrderItemIn(BaseModel):
@@ -566,6 +662,8 @@ def create_order(order_in: OrderIn, request: Request, db: Session = Depends(get_
     if not order_in.items:
         raise HTTPException(status_code=400, detail="Cart is empty")
 
+    release_expired_orders(db)
+
     customer_name = order_in.customer_name.strip()
     if not customer_name:
         raise HTTPException(status_code=400, detail="Name is required")
@@ -593,14 +691,22 @@ def create_order(order_in: OrderIn, request: Request, db: Session = Depends(get_
     payment_method = order_in.payment_method.strip().lower()
     if payment_method not in PAYMENT_METHODS:
         raise HTTPException(status_code=400, detail=f"Payment method must be one of {PAYMENT_METHODS}")
+    if payment_method == "bank_transfer" and not BANK_TRANSFER_DETAILS:
+        raise HTTPException(status_code=400, detail="Bank transfer isn't available right now. Please choose cash.")
 
-    total_price = 0
+    total_price = Decimal("0")
     order_items = []
 
+    # The same hat listed twice would slip past the per-hat limit.
+    quantities: dict[int, int] = {}
     for item in order_in.items:
-        if item.quantity < 1:
-            raise HTTPException(status_code=400, detail="Quantity must be at least 1")
+        quantities[item.hat_id] = quantities.get(item.hat_id, 0) + item.quantity
+    if any(q > MAX_QUANTITY_PER_ITEM for q in quantities.values()):
+        raise HTTPException(status_code=400, detail=f"You can order at most {MAX_QUANTITY_PER_ITEM} of each hat")
 
+    # Lock hats in id order so two orders for the same hats can't deadlock.
+    for hat_id in sorted(quantities):
+        item = OrderItemIn(hat_id=hat_id, quantity=quantities[hat_id])
         hat = db.execute(
             select(Hat).where(Hat.id == item.hat_id).with_for_update()
         ).scalar_one_or_none()
@@ -628,6 +734,7 @@ def create_order(order_in: OrderIn, request: Request, db: Session = Depends(get_
         payment_method=payment_method,
         total_price=total_price,
         status="placed",
+        hold_expires_at=(datetime.utcnow() + timedelta(hours=ORDER_HOLD_HOURS)) if ORDER_HOLD_HOURS else None,
         items=order_items,
     )
     db.add(order)
@@ -696,6 +803,9 @@ def send_bank_details(
     if order.payment_method != "bank_transfer":
         raise HTTPException(status_code=400, detail="This order is not paying by bank transfer")
 
+    if not BANK_TRANSFER_DETAILS:
+        raise HTTPException(status_code=503, detail=f"Bank details aren't available right now. Contact us on Instagram {BUSINESS_INSTAGRAM_HANDLE}.")
+
     channel = body.channel.strip().lower()
     if channel not in ("email", "phone"):
         raise HTTPException(status_code=400, detail="Channel must be 'email' or 'phone'")
@@ -728,7 +838,7 @@ def send_bank_details(
 def admin_login_page(request: Request):
     if request.session.get("is_owner"):
         return RedirectResponse("/admin", status_code=303)
-    return templates.TemplateResponse("admin_login.html", {"request": request, "error": None})
+    return templates.TemplateResponse(request, "admin_login.html", {"error": None})
 
 
 @app.post("/admin/login", response_class=HTMLResponse)
@@ -736,8 +846,9 @@ async def admin_login_submit(request: Request):
     ip = client_ip(request)
     if login_limiter.is_limited(ip):
         return templates.TemplateResponse(
+            request,
             "admin_login.html",
-            {"request": request, "error": "Too many failed attempts. Try again in 15 minutes."},
+            {"error": "Too many failed attempts. Try again in 15 minutes."},
             status_code=429,
         )
 
@@ -752,9 +863,7 @@ async def admin_login_submit(request: Request):
 
     login_limiter.hit(ip)
     return templates.TemplateResponse(
-        "admin_login.html",
-        {"request": request, "error": "Incorrect password"},
-        status_code=401,
+        request, "admin_login.html", {"error": "Incorrect password"}, status_code=401
     )
 
 
@@ -764,11 +873,33 @@ def admin_logout(request: Request):
     return RedirectResponse("/admin/login", status_code=303)
 
 
+@app.get("/admin/ip-check")
+def admin_ip_check(request: Request, _owner=Depends(require_owner)):
+    """Shows what the app sees as your IP, so CLIENT_IP_SOURCE and
+    TRUSTED_PROXY_HOPS can be checked after a deploy. Compare
+    `detected_ip` with your real IP (search "what is my ip")."""
+    forwarded = [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+    peer = request.scope.get("client")
+    return {
+        "detected_ip": client_ip(request),
+        "settings": {"CLIENT_IP_SOURCE": CLIENT_IP_SOURCE, "TRUSTED_PROXY_HOPS": TRUSTED_PROXY_HOPS},
+        "x_forwarded_for": forwarded,
+        "cf_connecting_ip": request.headers.get("cf-connecting-ip"),
+        "true_client_ip": request.headers.get("true-client-ip"),
+        "tcp_peer": peer[0] if peer else None,
+        "how_to_read": (
+            "detected_ip should be your own IP. If it isn't, find your IP in x_forwarded_for: "
+            "set TRUSTED_PROXY_HOPS to its position counted from the right (rightmost = 1). "
+            "If it only appears in cf_connecting_ip, set CLIENT_IP_SOURCE=cf-connecting-ip."
+        ),
+    }
+
+
 @app.get("/admin", response_class=HTMLResponse)
 def admin_dashboard(request: Request):
     if not request.session.get("is_owner"):
         return RedirectResponse("/admin/login", status_code=303)
-    return templates.TemplateResponse("admin.html", {"request": request})
+    return templates.TemplateResponse(request, "admin.html")
 
 
 # =========================================================
@@ -785,6 +916,8 @@ def admin_list_orders(
     db: Session = Depends(get_db),
     _owner=Depends(require_owner),
 ):
+    release_expired_orders(db, force=True)
+
     query = select(Order).order_by(Order.created_at.desc())
     if status:
         query = query.where(Order.status == status)
@@ -800,6 +933,7 @@ def admin_list_orders(
             "instagram_handle": o.instagram_handle,
             "fulfillment_type": o.fulfillment_type,
             "delivery_address": o.delivery_address,
+            "payment_method": o.payment_method,
             "total_price": float(o.total_price),
             "status": o.status,
             "created_at": o.created_at.isoformat(),
@@ -828,9 +962,24 @@ def admin_update_order_status(
     if body.status not in ORDER_STATUSES:
         raise HTTPException(status_code=400, detail=f"Status must be one of {ORDER_STATUSES}")
 
-    order = db.get(Order, order_id)
+    order = db.execute(
+        select(Order).where(Order.id == order_id).with_for_update()
+    ).scalar_one_or_none()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.status == body.status:
+        return {"id": order.id, "status": order.status}
+
+    if order.status == "cancelled":
+        raise HTTPException(
+            status_code=400,
+            detail="This order was cancelled and its hats went back on sale. Ask the customer to place a new order.",
+        )
+    if body.status == "cancelled":
+        if order.status not in OPEN_ORDER_STATUSES:
+            raise HTTPException(status_code=400, detail="Completed orders can't be cancelled")
+        restock_order(db, order)
 
     order.status = body.status
     db.commit()
@@ -847,23 +996,23 @@ def admin_update_order_status(
 # =========================================================
 
 class HatCreate(BaseModel):
-    name: str
-    price: float
+    name: str = Field(max_length=100)
+    price: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
     brand: str | None = None
     description: str | None = None
     category: str | None = None
     size: str | None = None
     color: str | None = None
     material: str | None = None
-    image_url: str | None = None
-    stock_quantity: int = 0
+    image_url: str | None = Field(None, max_length=255)
+    stock_quantity: int = Field(0, ge=0)
     is_available: bool = True
 
 
 class HatUpdate(BaseModel):
-    name: str | None = None
-    price: float | None = None
-    stock_quantity: int | None = None
+    name: str | None = Field(None, max_length=100)
+    price: Decimal | None = Field(None, ge=0, max_digits=10, decimal_places=2)
+    stock_quantity: int | None = Field(None, ge=0)
     is_available: bool | None = None
 
 
@@ -876,7 +1025,7 @@ def admin_list_hats(db: Session = Depends(get_db), _owner=Depends(require_owner)
             "id": h.id,
             "name": h.name,
             "brand": h.brand,
-            "price": h.price,
+            "price": float(h.price),
             "category": h.category,
             "stock_quantity": h.stock_quantity,
             "is_available": h.is_available,
@@ -922,7 +1071,7 @@ def admin_create_hat(
     return {
         "id": hat.id,
         "name": hat.name,
-        "price": hat.price,
+        "price": float(hat.price),
         "stock_quantity": hat.stock_quantity,
         "is_available": hat.is_available,
     }
@@ -962,7 +1111,7 @@ def admin_update_hat(
     return {
         "id": hat.id,
         "name": hat.name,
-        "price": hat.price,
+        "price": float(hat.price),
         "stock_quantity": hat.stock_quantity,
         "is_available": hat.is_available,
     }

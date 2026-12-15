@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CahStopCap - Owner Dashboard</title>
+  <meta name="robots" content="noindex" />
   <link rel="icon" type="image/png" href="/static/logo.png" />
   <link rel="apple-touch-icon" href="/static/logo.png" />
   <link rel="stylesheet" href="/static/styles.css?v=2" />
@@ -47,7 +48,16 @@
           <h3>Completed</h3>
           <div class="orders-column-list" data-status-list="completed"></div>
         </div>
+        <div class="orders-column orders-column--cancelled" data-status="cancelled">
+          <h3>Cancelled</h3>
+          <div class="orders-column-list" data-status-list="cancelled"></div>
+        </div>
       </div>
+      <p class="orders-help">
+        Hats are held for an order as soon as it's placed. Move it to Processing to confirm it —
+        orders left in Placed are cancelled automatically after a while and their hats go back on sale.
+        Cancelling an order puts its hats back in stock.
+      </p>
     </section>
 
     <!-- HATS TAB -->
@@ -196,16 +206,17 @@
   <script src="/static/js/escape.js"></script>
 
   <script>
-    const ORDER_STATUSES = ['placed', 'processing', 'out_for_delivery', 'completed'];
+    const ORDER_STATUSES = ['placed', 'processing', 'out_for_delivery', 'completed', 'cancelled'];
     const STATUS_LABELS = {
       placed: 'Placed',
       processing: 'Processing',
       out_for_delivery: 'Out for Delivery',
-      completed: 'Completed'
+      completed: 'Completed',
+      cancelled: 'Cancelled'
     };
 
     function resolveImagePath(url) {
-      if (!url) return '/static/assets/placeholder.jpg';
+      if (!url) return '/static/assets/placeholder.svg';
       if (url.startsWith('http') || url.startsWith('/')) return url;
       return '/' + url;
     }
@@ -276,7 +287,13 @@
         const itemsHtml = order.items.map(i => `<li>${i.quantity} &times; ${escapeHtml(i.hat_name)}</li>`).join('');
         const createdDate = new Date(order.created_at).toLocaleString();
 
-        const optionsHtml = ORDER_STATUSES.map(s =>
+        const paymentLabel = order.payment_method === 'bank_transfer' ? 'Bank transfer' : 'Cash';
+        const isCancelled = order.status === 'cancelled';
+        // Completed orders can't be cancelled; cancelled ones can't be reopened.
+        const allowed = isCancelled ? ['cancelled']
+          : ORDER_STATUSES.filter(s => !(order.status === 'completed' && s === 'cancelled'));
+
+        const optionsHtml = allowed.map(s =>
           `<option value="${s}" ${s === order.status ? 'selected' : ''}>${STATUS_LABELS[s]}</option>`
         ).join('');
 
@@ -293,11 +310,17 @@
           <p class="order-contact">${escapeHtml(order.customer_phone)}</p>
           ${order.instagram_handle ? `<p class="order-contact">${escapeHtml(order.instagram_handle)}</p>` : ''}
           <p class="order-fulfillment">${fulfillmentLabel}${order.fulfillment_type === 'delivery' && order.delivery_address ? `: ${escapeHtml(order.delivery_address)}` : ''}</p>
+          <p class="order-fulfillment">Payment: ${paymentLabel}</p>
           <ul class="order-items">${itemsHtml}</ul>
-          <select class="order-status-select" data-order-id="${order.id}">${optionsHtml}</select>
+          <select class="order-status-select" data-order-id="${order.id}" ${isCancelled ? 'disabled' : ''}>${optionsHtml}</select>
         `;
 
         card.querySelector('.order-status-select').addEventListener('change', (e) => {
+          if (e.target.value === 'cancelled' &&
+              !confirm(`Cancel order #${order.id}? Its hats go back on sale and this can't be undone.`)) {
+            e.target.value = order.status;
+            return;
+          }
           updateOrderStatus(order.id, e.target.value);
         });
 
@@ -313,10 +336,12 @@
       });
 
       if (!res.ok) {
-        alert('Could not update order status.');
+        const data = await res.json().catch(() => ({}));
+        alert(data.detail || 'Could not update order status.');
       }
 
       loadOrders();
+      loadHats(); // cancelling changes stock
     }
 
     // ── Hats ─────────────────────────────────────────────────────────

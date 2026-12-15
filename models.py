@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, Text, Boolean, DateTime, ForeignKey, DECIMAL, LargeBinary
+from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, ForeignKey, Numeric, LargeBinary
 from sqlalchemy.orm import relationship
 from datetime import datetime
 
@@ -10,7 +10,7 @@ class Hat(Base):
     id = Column(Integer, primary_key=True)
     name = Column(String(100), nullable=False)
     brand = Column(String(100))
-    price = Column(Float, nullable=False)
+    price = Column(Numeric(10, 2), nullable=False)  # exact money, not float
     description = Column(Text)
     category = Column(String(50))
     size = Column(String(20))
@@ -64,9 +64,12 @@ class Order(Base):
     fulfillment_type = Column(String(20), nullable=False, default='pickup')
     delivery_address = Column(Text)
     payment_method = Column(String(20), nullable=False, default='cash_on_delivery')
-    total_price = Column(DECIMAL(10, 2), nullable=False)
-    status = Column(String(20), default='placed')
+    total_price = Column(Numeric(10, 2), nullable=False)
+    status = Column(String(20), default='placed', index=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    # If the order is still "placed" after this time, it is cancelled and its
+    # hats are released. Empty for orders placed before holds existed.
+    hold_expires_at = Column(DateTime, nullable=True)
     
     # Relationship to items (ONE order has MANY items)
     items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan")
@@ -78,7 +81,7 @@ class OrderItem(Base):
     order_id = Column(Integer, ForeignKey('orders.id', ondelete='CASCADE'), nullable=False)
     hat_id = Column(Integer, ForeignKey('hats.id', ondelete='CASCADE'), nullable=False)
     quantity = Column(Integer, default=1, nullable=False)
-    price = Column(DECIMAL(10, 2), nullable=False)
+    price = Column(Numeric(10, 2), nullable=False)
     
     # Relationship to order (EACH item belongs to ONE order)
     order = relationship("Order", back_populates="items")

@@ -3,9 +3,10 @@ services:
     name: hat-store
     env: python
     buildCommand: pip install -r requirements.txt
-    # --proxy-headers lets the app see the visitor's real IP behind Render's
-    # load balancer (used for login / order rate limits).
-    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*"
+    # No --proxy-headers: it trusts the visitor-controlled left end of
+    # X-Forwarded-For. main.py reads the visitor's IP itself (see client_ip
+    # and CLIENT_IP_SOURCE / TRUSTED_PROXY_HOPS).
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
     envVars:
       - key: ENVIRONMENT
         value: production
@@ -16,4 +17,18 @@ services:
       - key: GMAIL_ADDRESS
         sync: false
       - key: GMAIL_APP_PASSWORD
+        sync: false
+      # How to find the visitor's IP behind Render's proxy. Check
+      # /admin/ip-check after deploying and adjust if needed.
+      - key: CLIENT_IP_SOURCE
+        value: x-forwarded-for
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"
+      # Hours an order may sit in "Placed" before it is cancelled and its
+      # stock released. 0 turns this off.
+      - key: ORDER_HOLD_HOURS
+        value: "72"
+      # Multi-line bank details for bank-transfer orders. Bank transfer is
+      # refused until this is set.
+      - key: BANK_TRANSFER_DETAILS
         sync: false

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="No photo yet">
+  <rect width="400" height="400" fill="#eeeeee"/>
+  <g fill="none" stroke="#b5b5b5" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M110 230c0-55 40-95 90-95s90 40 90 95z"/>
+    <path d="M110 230h190c25 0 40 10 40 20H110"/>
+    <circle cx="200" cy="128" r="8" fill="#b5b5b5"/>
+  </g>
+  <text x="200" y="310" font-family="Arial, sans-serif" font-size="26" fill="#9a9a9a" text-anchor="middle">Photo coming soon</text>
+</svg>

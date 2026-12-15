@@ -1,45 +1,14 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CahStopCap - Showroom</title>
-  <link rel="icon" type="image/png" href="/static/logo.png" />
-  <link rel="apple-touch-icon" href="/static/logo.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=2" />
-  <link rel="stylesheet" href="/static/showroom.css?v=2" />
+  {% set page_title = "Showroom" %}
+  {% set page_description = "Browse the full CahStopCap showroom: snapbacks, fitteds, truckers, dad hats and more. Pickup in Kingston or delivery." %}
+  {% set extra_css = [] %}
+{% include "partials/head.html" %}
 </head>
 <body class="index">
 
-  <!-- HEADER -->
-  <header>
-    <nav class="header-nav">
-      <div class="nav-item">
-        <span class="nav-text"><a href="/showroom">Shop</a></span>
-        <span class="nav-icon"><a href="/showroom" aria-label="Shop"><svg class="nav-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18l1.5 5h-21z"/><path d="M4 9v11h16V9"/><path d="M10 20v-6h4v6"/></svg></a></span>
-      </div>
-      <div class="nav-item">
-        <span class="nav-text"><a href="/#about">About</a></span>
-        <span class="nav-icon"><a href="/#about" aria-label="About"><svg class="nav-symbol" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5v.5"/></svg></a></span>
-      </div>
-      <div class="nav-item">
-        <span class="nav-text"><a href="/contact">Contact</a></span>
-        <span class="nav-icon"><a href="/contact" aria-label="Contact"><svg class="nav-symbol" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14"/><path d="M3 6l9 7 9-7"/></svg></a></span>
-      </div>
-      <div class="nav-item">
-        <span class="nav-text"><a href="/cart" class="nav-cart-link">Cart <span class="cart-count-badge">0</span></a></span>
-        <span class="nav-icon"><a href="/cart" class="nav-cart-link" aria-label="Cart"><svg class="nav-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h3l2.5 12h11L21 7H6.2"/><circle cx="9" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/></svg><span class="cart-count-badge">0</span></a></span>
-      </div>
-    </nav>
-    <div class="header-logo">
-      <a href="/"><img src="/static/logo.png" alt="CahStopCap Logo"></a>
-    </div>
-  </header>
-
-  <!-- MARQUEE -->
-  <div class="marquee">
-    <span> YDYS | YOU DEFINE YOUR SWAG | YDYS </span>
-  </div>
+{% include "partials/site_header.html" %}
 
   <!-- SHOWROOM SECTION -->
   <section class="showroom-page">
@@ -62,31 +31,7 @@
   <!-- TOAST -->
   <div id="toast" class="toast"></div>
 
-  <!-- FOOTER -->
-  <footer>
-    <div class="footer-info">
-      <div>
-        <h4>Find Us</h4>
-        <p>Based in Kingston</p>
-      </div>
-      <div>
-        <h4>Contact</h4>
-        <div class="footer-social">
-          <a href="mailto:cahstopcap@gmail.com" class="footer-icon-link" aria-label="Email us">
-            <svg viewBox="0 0 24 24" class="email-icon" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <rect x="2" y="4" width="20" height="16" rx="2" stroke="white" stroke-width="1.6"/>
-              <path d="M3 6.5L12 13L21 6.5" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </a>
-          <a href="https://www.instagram.com/cahstopcap?igsh=MWJseGo2M2pxcWp1eg==" target="_blank" class="footer-icon-link">
-            <img src="/static/assets/instagram.png" class="ig-logo" alt="Instagram" />
-          </a>
-        </div>
-      </div>
-    </div>
-  </footer>
-
-  <script src="/static/js/escape.js"></script>
+{% include "partials/site_footer.html" %}
 
   <script>
     let activeCategory = 'all';
@@ -157,93 +102,10 @@
 
       noResults.style.display = 'none';
 
-      hats.forEach(hat => {
-        const card = document.createElement('div');
-        const outOfStock = hat.stock_quantity <= 0;
-        card.className = 'hat-card' + (outOfStock ? ' out-of-stock' : '');
-
-        const price = hat.price.toLocaleString('en-US', {
-          style: 'currency',
-          currency: 'USD',
-          minimumFractionDigits: 0
-        });
-
-        const imgSrc = resolveImagePath(hat.image_url);
-
-        card.innerHTML = `
-          <div class="hat-card-image">
-            <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(hat.name)}" loading="lazy" />
-            ${outOfStock ? '<span class="out-of-stock-badge">Out of Stock</span>' : ''}
-          </div>
-          <div class="hat-card-info">
-            <h3 class="hat-name">${escapeHtml(hat.name)}</h3>
-            <p class="hat-price">${price}</p>
-          </div>
-          <div class="hat-card-actions">
-            <button class="cart-button" data-hat-id="${hat.id}" ${outOfStock ? 'disabled' : ''}>Add to Cart</button>
-            <a href="/hat/${hat.id}" class="more-details" ${outOfStock ? 'aria-disabled="true" tabindex="-1"' : ''}>View Details</a>
-          </div>
-        `;
-
-        // Add to cart handler
-        const cartBtn = card.querySelector('.cart-button');
-        if (!outOfStock) {
-          cartBtn.addEventListener('click', () => {
-            const result = addToCart(hat.id, hat.stock_quantity);
-            if (result === 'capped') {
-              showToast(`Only ${hat.stock_quantity} of "${hat.name}" in stock`);
-            } else {
-              showToast(`${hat.name} added to cart`);
-            }
-          });
-        }
-
-        if (outOfStock) {
-          card.querySelector('.more-details').addEventListener('click', (e) => e.preventDefault());
-        }
-
-        grid.appendChild(card);
-      });
-    }
-
-    // ── Cart ─────────────────────────────────────────────────────────
-    function resolveImagePath(url) {
-      if (!url) return '/static/assets/placeholder.jpg';
-      if (url.startsWith('http') || url.startsWith('/')) return url;
-      return '/' + url;
-    }
-
-    function getCart() {
-      return JSON.parse(localStorage.getItem('cart') || '{}');
-    }
-
-    function saveCart(cart) {
-      localStorage.setItem('cart', JSON.stringify(cart));
-      const count = Object.values(cart).reduce((sum, qty) => sum + qty, 0);
-      document.querySelectorAll('.cart-count-badge').forEach(el => el.textContent = count);
-    }
-
-    function addToCart(hatId, stockQuantity) {
-      const cart = getCart();
-      const nextQty = (cart[hatId] || 0) + 1;
-      const capped = nextQty > stockQuantity;
-      cart[hatId] = Math.min(nextQty, stockQuantity);
-      saveCart(cart);
-      return capped ? 'capped' : 'added';
-    }
-
-    // ── Toast ────────────────────────────────────────────────────────
-    let toastTimeout;
-    function showToast(message) {
-      const toast = document.getElementById('toast');
-      toast.textContent = message;
-      toast.classList.add('show');
-      clearTimeout(toastTimeout);
-      toastTimeout = setTimeout(() => toast.classList.remove('show'), 2200);
+      hats.forEach(hat => grid.appendChild(createHatCard(hat)));
     }
 
     // ── Init ─────────────────────────────────────────────────────────
-    saveCart(getCart());
     initShowroom();
   </script>
 </body>
