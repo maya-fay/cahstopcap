@@ -5,6 +5,9 @@ jinja2==3.1.6
 python-dotenv
 sqlalchemy
 psycopg2-binary
+# SQLAlchemy 2.1+ connects to postgresql:// URLs with psycopg 3 by default,
+# so the app can't start without this. Don't remove it.
+psycopg[binary]
 itsdangerous
 python-multipart
 Pillow
